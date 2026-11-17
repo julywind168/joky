@@ -3,6 +3,14 @@ use super::*;
 
 #[test]
 #[cfg(unix)]
+fn integer_parse_boundaries_execute_on_all_backends() {
+    let work = Workspace::new();
+    work.write("parse.jk", include_str!("../fixtures/integer_parse.jk"));
+    work.assert_all_backends("parse.jk", &[], b"", 0);
+}
+
+#[test]
+#[cfg(unix)]
 fn for_into_iter_executes_in_standalone_aot() {
     let work = Workspace::new();
     let source = include_str!("../fixtures/for_into_iter.jk").replace(

@@ -12,6 +12,13 @@ import check_json_conformance as check
 
 
 class ConformanceTests(unittest.TestCase):
+    def test_aot_progress_accepts_timings_and_rejects_additional_diagnostics(self):
+        source = Path("a [dir]/case.jk")
+        output = b" Compiling a [dir]/case.jk (AOT)\n   Linking case\n  Finished a [dir]/case (built in 10.01s)\n"
+        check.check_build_progress(output, source)
+        with self.assertRaises(check.CheckError):
+            check.check_build_progress(output + b"unexpected diagnostic\n", source)
+
     def output(self, source, output):
         cases = [("i_probe.json", source)]
         return check.check_output(output, cases, check.expected_values(cases, {}))
@@ -90,6 +97,9 @@ class ConformanceTests(unittest.TestCase):
                 self.assertTrue(fetch.call_args.args[0].endswith("trailing_%23.json"))
             with patch.object(check.urllib.request, "urlopen", side_effect=AssertionError("network used")):
                 self.assertEqual(check.corpus(lock, Path(directory), True), [(name, data)])
+                (Path(directory) / name).write_bytes(b"changed")
+                with self.assertRaisesRegex(check.CheckError, "SHA-256 mismatch"):
+                    check.corpus(lock, Path(directory), True)
 
 
 if __name__ == "__main__":

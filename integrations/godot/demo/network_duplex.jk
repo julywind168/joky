@@ -62,6 +62,6 @@ fn task_session(port: Int32, deadline_ms: Int32) @suspends {
     let completed = "completed"
     if task.read_int32(&completed) == 0 { let method = "timeout"; task.call(&method) }
     // A timeout may interrupt framing: end both directions rather than retry.
-    reader.close();
-    writer.close();
+    let _ = reader.close()
+    let _ = writer.close()
 }

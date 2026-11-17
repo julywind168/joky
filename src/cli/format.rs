@@ -65,7 +65,7 @@ pub(super) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Err
         ));
     }
     if !stdin {
-        source = Some(source.or_else(project::discover).ok_or_else(|| {
+        source = Some(project::input_or_discover(source)?.ok_or_else(|| {
             cli_argument_error("Missing source file or joky.toml project. Use 'joky fmt <directory>', 'joky fmt --stdin', or 'joky init'.")
         })?);
     }
@@ -123,7 +123,7 @@ pub(super) fn execute(options: &Options) -> u8 {
             source = fs::read_to_string(&path).map_err(|error| io_error("read", &path, error))?;
             let formatted = joky::parser::format(&source)?;
             if formatted != source {
-                changes.push((path.clone(), source.clone(), formatted));
+                changes.push((path.clone(), std::mem::take(&mut source), formatted));
             }
         }
         // Parse every source before publishing any changes. Syntax errors in a

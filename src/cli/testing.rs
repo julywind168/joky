@@ -132,8 +132,7 @@ pub(super) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Err
     {
         return Err(cli_argument_error("Invalid internal test worker arguments"));
     }
-    options.source = source
-        .or_else(project::discover)
+    options.source = project::input_or_discover(source)?
         .ok_or_else(|| cli_argument_error("Missing source file or joky.toml project"))?;
     if !options.source.is_dir()
         && options.source.file_name().is_none_or(|n| n != "joky.toml")
@@ -185,10 +184,10 @@ fn suite(options: &Options) -> Result<u8, Error> {
                     files.insert(path.to_owned());
                 }
             }
+            collect_files(&project.source_root, &mut files)?;
         } else {
             files.extend(project.source_files()?);
         }
-        collect_files(&project.source_root, &mut files)?;
         project.source_root.clone()
     } else {
         let file = options.source.canonicalize().map_err(io)?;

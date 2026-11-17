@@ -281,3 +281,33 @@ fn fmt_directories_preflight_syntax_and_skip_symlinks() {
     std::fs::create_dir(work.path().join("empty")).unwrap();
     success(&work.cli(&["fmt", "empty"]));
 }
+
+#[test]
+#[cfg(unix)]
+fn fmt_respects_project_boundaries_with_a_dangling_manifest() {
+    let work = Workspace::new();
+    work.write("parent/joky.toml", "[project]\nname='parent'\n");
+    work.write("parent/outer.jk", "fn outer(){}");
+    work.write("parent/child/src/inner.jk", "fn inner(){}");
+    std::os::unix::fs::symlink("missing.toml", work.path().join("parent/child/joky.toml")).unwrap();
+    let nested = work.path().join("parent/child/src");
+    failure(
+        &work
+            .command()
+            .current_dir(nested)
+            .arg("fmt")
+            .output()
+            .unwrap(),
+        "joky.toml",
+    );
+    failure(&work.cli(&["fmt", "parent/child"]), "joky.toml");
+    assert_eq!(
+        std::fs::read_to_string(work.path().join("parent/outer.jk")).unwrap(),
+        "fn outer(){}"
+    );
+    success(&work.cli(&["fmt", "parent"]));
+    assert_eq!(
+        std::fs::read_to_string(work.path().join("parent/child/src/inner.jk")).unwrap(),
+        "fn inner(){}"
+    );
+}

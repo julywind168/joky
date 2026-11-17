@@ -40,7 +40,14 @@ async function resolveTarget(file, workspaceRoot) {
   const boundary = workspaceRoot && contains(workspaceRoot, current) ? workspaceRoot : path.parse(current).root;
   while (true) {
     const manifest = path.join(current, 'joky.toml');
-    if (await isFile(manifest)) return { target: manifest, cwd: current, project: true };
+    const entry = await fs.lstat(manifest).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    if (entry) {
+      const file = entry.isSymbolicLink() ? await fs.stat(manifest) : entry;
+      if (!file.isFile()) throw new Error(`Expected a manifest file: ${manifest}`);
+      return { target: manifest, cwd: current, project: true };
+    }
     if (current === boundary || current === path.dirname(current)) break;
     current = path.dirname(current);
   }

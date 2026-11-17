@@ -48,7 +48,7 @@ fn task_exchange(port: Int32) @suspends {
     checked(stream.close())
 }
 fn unexpected_read(stream: &mut TcpStream) @suspends {
-    stream.read(16);
+    let _ = stream.read(16)
     let message = "TCP read should remain pending"
     assert(false, &message)
 }

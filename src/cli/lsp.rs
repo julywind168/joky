@@ -735,7 +735,12 @@ fn target(file: &Path, roots: &[PathBuf]) -> PathBuf {
         .max_by_key(|root| root.components().count());
     for directory in file.parent().into_iter().flat_map(Path::ancestors) {
         let manifest = directory.join("joky.toml");
-        if manifest.is_file() {
+        // Keep diagnostics attached to the nearest project even while its
+        // manifest is unreadable. Project loading reports the actual error.
+        if !super::project::manifest_missing(&manifest).unwrap_or(false) {
+            if manifest.is_dir() {
+                return directory.to_owned();
+            }
             return manifest;
         }
         if boundary.is_some_and(|root| directory == root) {

@@ -9,6 +9,7 @@ import itertools
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -126,7 +127,6 @@ def corpus(lock, directory, download):
                     temporary.write(data)
                     temporary_path = Path(temporary.name)
                 temporary_path.replace(path)
-            verified_bytes(path, checksum)
 
         with ThreadPoolExecutor(max_workers=8) as pool:
             list(pool.map(fetch, files.items()))
@@ -165,9 +165,9 @@ def input_source(data):
     prefix = data.rstrip(b"\n")
     for width in range(1, 65):
         if len(prefix) > 5000 and prefix == prefix[:width] * (len(prefix) // width):
-            parts.extend(["var repeat: UInt64 = 0", f"while repeat < {len(prefix) // width} {{"])
+            parts.append(f"for _ in 0..{len(prefix) // width} {{")
             parts.extend(f"bytes.push({byte})" for byte in prefix[:width])
-            parts.extend(["repeat = repeat + 1", "}"])
+            parts.append("}")
             data = data[len(prefix):]
             break
     for byte, group in itertools.groupby(data):
@@ -175,10 +175,7 @@ def input_source(data):
         if count < 4:
             parts.extend([f"bytes.push({byte})"] * count)
         else:
-            parts.extend([
-                "var i: UInt64 = 0",
-                f"while i < {count} {{ bytes.push({byte}) i = i + 1 }}",
-            ])
+            parts.append(f"for _ in 0..{count} {{ bytes.push({byte}) }}")
     return parts + ["check(bytes)"]
 
 
@@ -262,6 +259,17 @@ def build(work):
     return executable, archive
 
 
+def check_build_progress(stderr, source):
+    executable = source.with_suffix("")
+    expected = (
+        rb" *Compiling " + re.escape(os.fsencode(source)) + rb" \(AOT\)\n"
+        rb" *Linking " + re.escape(os.fsencode(executable.name)) + rb"\n"
+        rb" *Finished " + re.escape(os.fsencode(executable)) + rb" \(built in [0-9]+\.[0-9]{2}s\)\n"
+    )
+    if not re.fullmatch(expected, stderr):
+        raise CheckError(f"aot-build: unexpected stderr; see {source.parent}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--corpus", type=Path, help="offline test_parsing directory; verify every checksum")
@@ -288,7 +296,7 @@ def main():
         summary.update(cases=len(cases), policy_rejections=lock["policy_rejections"])
         print(f"Verified {len(cases)} cases at {lock['revision']}; building Debug tools", flush=True)
         executable, archive = build(work)
-        env = {**os.environ, "JOKY_RUNTIME": str(archive)}
+        env = {**os.environ, "JOKY_RUNTIME": str(archive), "NO_COLOR": "1", "CLICOLOR_FORCE": "0"}
         for backend, arguments in [
             ("jit", ["run", str(source)]),
             ("interpreter", ["run", str(source), "--interpreter"]),
@@ -296,13 +304,11 @@ def main():
         ]:
             label = "aot-build" if backend == "aot" else backend
             result = command([str(executable), *arguments], work, label, args.timeout, env)
-            expected_stderr = f"Built {source.with_suffix('')}\n".encode() if backend == "aot" else b""
-            if result.stderr != expected_stderr:
-                raise CheckError(f"{label}: unexpected stderr; see {work}")
             if backend == "aot":
+                check_build_progress(result.stderr, source)
                 result = command([str(source.with_suffix(""))], work, backend, args.timeout, env)
-                if result.stderr:
-                    raise CheckError(f"{backend}: unexpected stderr; see {work}")
+            if result.stderr:
+                raise CheckError(f"{backend}: unexpected stderr; see {work}")
             accepted = check_output(result.stdout, cases, expected)
             summary["backends"][backend] = {"accepted": accepted, "rejected": len(cases) - accepted}
             print(f"{backend}: {len(cases)} passed ({accepted} accepted, {len(cases) - accepted} rejected)", flush=True)

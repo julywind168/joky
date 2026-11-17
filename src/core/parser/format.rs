@@ -30,20 +30,21 @@ pub fn format(source: &str) -> Result<String, Diagnostic> {
     // Normalize only separators that the parser classified as safe standalone
     // statements. Check layout against this baseline without relaxing the
     // general token/structure guard for arbitrary punctuation changes.
-    let (syntax, source) =
-        if let Some(normalized) = semicolons::normalize(source, &syntax, &skipped) {
-            (
-                Syntax::parse(&normalized).map_err(|_| invariant_error())?,
-                Cow::Owned(normalized),
-            )
-        } else {
-            (syntax, Cow::Borrowed(source))
-        };
-    let pieces = self::pieces(&source, &syntax.tokens);
-    let skipped = skip::regions(&source, &pieces).map_err(|_| invariant_error())?;
-    let output = layout::render(&source, &syntax, &pieces, &skipped);
-    let output = skip::restore(&source, &skipped, output).map_err(|_| invariant_error())?;
-    verify(&source, &syntax, &output).map_err(|_| invariant_error())?;
+    let normalized = semicolons::normalize(source, &syntax, &skipped);
+    let (source, syntax, pieces, skipped) = match normalized.as_deref() {
+        Some(text) => {
+            let syntax = Syntax::parse(text).map_err(|_| invariant_error())?;
+            let pieces = self::pieces(text, &syntax.tokens);
+            let skipped = skip::regions(text, &pieces).map_err(|_| invariant_error())?;
+            (text, syntax, pieces, skipped)
+        }
+        None => (source, syntax, pieces, skipped),
+    };
+    let output = layout::render(source, &syntax, &pieces, &skipped);
+    let output = skip::restore(source, &skipped, output).map_err(|_| invariant_error())?;
+    if output != source {
+        verify(source, &syntax, &output).map_err(|_| invariant_error())?;
+    }
     Ok(output)
 }
 

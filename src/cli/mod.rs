@@ -36,8 +36,8 @@ Usage:
   joky run [-q | -v] [--interpreter] [--no-prelude] [--strict-native-stack] [--parallel] [--task-workers N] [<file.jk> | <project-dir> | joky.toml] [-- <program-args>...]
   joky build [--no-prelude] [--strict-native-stack] [--parallel] [--task-workers N] [<file.jk> | <project-dir> | joky.toml] [-o <output>]
   joky explain-parallel [--no-prelude] [<file.jk> | <project-dir> | joky.toml]
-  joky fmt [--check] [<file.jk> | <directory> | joky.toml]
-  joky fmt [--check] --stdin
+  joky fmt [--check] [--diff] [<file.jk> | <directory> | joky.toml]
+  joky fmt [--check] [--diff] --stdin
   joky --help
   joky --version
   joky --version --verbose
@@ -57,6 +57,7 @@ Options:
   --std               Generate only standard-library docs (default: target/doc/std)
   --open              Open generated documentation in the default browser
   --check             Report formatting differences without writing (exit 1)
+  --diff              Preview formatting changes as a unified diff (exit 1 if changed)
   --stdin             Read fmt input from stdin; write formatted source to stdout
   --interpreter       Execute 'run' or 'test' with the register bytecode interpreter
   --no-prelude        Disable implicit standard-library imports
@@ -72,7 +73,7 @@ Options:
 
 Use joky <command> --help or joky help <command> for command-specific usage.
 Without an input, check/test/run/build/fmt/explain-parallel find the nearest joky.toml in the current directory or its parents.
-Check allows single files without main; projects require a valid program entry.
+Check accepts single files and library packages without main. Applications require a valid entry.
 Text checks are silent on success (exit 0); errors go to stderr (exit 1).
 JSON checks write one result to stdout on success or failure.
 Projects declare [project] name, entry, source-root (default \".\"), and resources.
@@ -295,7 +296,7 @@ impl Command {
                 return Err(cli_argument_error("Expected exactly one source file"));
             }
         }
-        let source = source.or_else(project::discover).ok_or_else(|| {
+        let source = project::input_or_discover(source)?.ok_or_else(|| {
             cli_argument_error(if build {
                 "Missing source file or joky.toml project. Try 'joky init' to create a project, or 'joky build hello.jk' to build a file."
             } else {

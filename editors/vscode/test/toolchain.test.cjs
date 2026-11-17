@@ -35,6 +35,14 @@ test('target selection uses the nearest manifest within the selected workspace',
   assert.deepEqual(await resolveTarget(file, root), { target: path.join(nested, 'joky.toml'), cwd: nested, project: true });
   assert.equal((await resolveTarget(nested, root)).cwd, nested);
   assert.equal(contains(root, `${root}-other/source.jk`), false);
+  if (process.platform !== 'win32') {
+    const manifest = path.join(nested, 'joky.toml');
+    await fs.rename(manifest, path.join(nested, 'saved.toml'));
+    await fs.symlink('saved.toml', manifest);
+    assert.equal((await resolveTarget(file, root)).target, manifest);
+    await fs.unlink(path.join(nested, 'saved.toml'));
+    await assert.rejects(resolveTarget(file, root), { code: 'ENOENT', path: manifest });
+  }
 });
 
 test('process input, failures, cancellation and timeout are bounded', async () => {

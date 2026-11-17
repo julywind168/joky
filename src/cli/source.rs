@@ -41,8 +41,7 @@ pub(super) fn parse(
             ));
         }
     }
-    let source = source
-        .or_else(project::discover)
+    let source = project::input_or_discover(source)?
         .ok_or_else(|| cli_argument_error("Missing source file or joky.toml project"))?;
     if !source.is_dir()
         && source.file_name().is_none_or(|name| name != "joky.toml")

@@ -46,7 +46,16 @@ fn metadata_tracks_commits_and_source_changes_in_clones_and_worktrees() {
     assert!(!first.watch.is_empty());
     assert!(first.watch.iter().all(|path| path.exists()));
     fs::write(root.join("README.md"), "Documentation only").unwrap();
+    fs::create_dir_all(root.join("sites/joky-home/public/std")).unwrap();
+    fs::write(
+        root.join("sites/joky-home/public/std/index.html"),
+        "generated",
+    )
+    .unwrap();
     assert_eq!(version::source(root).state, "clean");
+    fs::write(root.join("sites/joky-home/public/index.html"), "homepage").unwrap();
+    assert_eq!(version::source(root).state, "modified");
+    fs::remove_file(root.join("sites/joky-home/public/index.html")).unwrap();
     fs::write(
         root.join("src/main.rs"),
         "fn main() { println!(\"changed\"); }\n",

@@ -397,14 +397,6 @@ fn postgres_driver_transactions_cancellation_and_unknown_outcomes() {
 #[path = "support/tcp_server.rs"]
 mod tcp_server;
 
-fn orders_port(server: &tcp_server::Running) -> u16 {
-    server
-        .line()
-        .strip_prefix("listening ")
-        .unwrap()
-        .parse()
-        .unwrap()
-}
 fn order_request(port: u16, headers: &str, body: &str) -> TcpStream {
     let mut stream = tcp_server::connect(port);
     write!(
@@ -472,7 +464,7 @@ fn http_orders_replay_after_lost_response_and_concurrent_requests() {
         .env("JOKY_POSTGRES_URL", &direct);
     let mut paused = tcp_server::Running::start(cmd);
     const KEY: &str = "Idempotency-Key: lost-response\r\n";
-    let mut client = order_request(orders_port(&paused), KEY, r#"{"qty":10}"#);
+    let mut client = order_request(paused.listening_port(), KEY, r#"{"qty":10}"#);
     let original = paused.line();
     assert!(original.starts_with("{\"order_id\":"), "{original}");
     paused.signal("-KILL");
@@ -488,7 +480,7 @@ fn http_orders_replay_after_lost_response_and_concurrent_requests() {
         .env("JOKY_POSTGRES_URL", &direct)
         .stderr(fs::File::create(dir.join("orders.jsonl")).unwrap());
     let mut server = tcp_server::Running::start(cmd);
-    let port = orders_port(&server);
+    let port = server.listening_port();
     assert_eq!(post_order(port, KEY, r#"{"qty":10}"#, 200), original);
     post_order(port, KEY, r#"{"qty":11}"#, 409);
     for (headers, body) in [
@@ -573,7 +565,7 @@ fn main() @suspends {
     cmd.stderr(fs::File::create(dir.join("fault.jsonl")).unwrap());
     let mut faulty = tcp_server::Running::start(cmd);
     let (unknown, unknown_id) = post_with_id(
-        orders_port(&faulty),
+        faulty.listening_port(),
         "Idempotency-Key: lost-ack\r\nAuthorization: Bearer test-secret\r\nX-Request-Id: caller-supplied-id\r\n",
         r#"{"qty":1}"#,
         503,

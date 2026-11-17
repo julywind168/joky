@@ -25,11 +25,49 @@ pub(super) struct Project {
     dependency_roots: Vec<PathBuf>,
 }
 
-pub(super) fn discover() -> Option<PathBuf> {
-    std::env::current_dir().ok()?.ancestors().find_map(|dir| {
-        let path = dir.join(MANIFEST);
-        path.is_file().then_some(path)
-    })
+pub(super) fn input_or_discover(input: Option<PathBuf>) -> Result<Option<PathBuf>, Error> {
+    if input.is_some() {
+        return Ok(input);
+    }
+    let current = std::env::current_dir().map_err(|error| io(Path::new("."), error))?;
+    for dir in current.ancestors() {
+        let manifest = dir.join(MANIFEST);
+        if !manifest_missing(&manifest)? {
+            require_manifest_file(&manifest)?;
+            return Ok(Some(manifest));
+        }
+    }
+    Ok(None)
+}
+
+// A dangling link or unreadable manifest still marks a project boundary.
+pub(super) fn manifest_missing(path: &Path) -> Result<bool, Error> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(false),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        Err(error) => Err(io(path, error)),
+    }
+}
+
+fn require_manifest_file(path: &Path) -> Result<(), Error> {
+    if !fs::metadata(path)
+        .map_err(|error| io(path, error))?
+        .is_file()
+    {
+        return Err(cli_argument_error(format!(
+            "Expected a manifest file: {}",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
+fn read_manifest(path: &Path) -> Result<toml::Table, Error> {
+    require_manifest_file(path)?;
+    fs::read_to_string(path)
+        .map_err(|error| io(path, error))?
+        .parse()
+        .map_err(|error| cli_argument_error(format!("Invalid {}: {error}", path.display())))
 }
 
 /// Formatting reads only source selection; missing imports, resources or an
@@ -40,13 +78,10 @@ pub(super) fn format_sources(input: &Path) -> Result<BTreeSet<PathBuf>, Error> {
     } else {
         input.to_owned()
     };
-    let root = if input.is_dir() && !manifest.exists() {
+    let root = if input.is_dir() && manifest_missing(&manifest)? {
         input.to_owned()
     } else {
-        let text = fs::read_to_string(&manifest).map_err(|e| io(&manifest, e))?;
-        let table = text
-            .parse::<toml::Table>()
-            .map_err(|e| cli_argument_error(format!("Invalid {}: {e}", manifest.display())))?;
+        let table = read_manifest(&manifest)?;
         if table
             .get("version")
             .is_some_and(|version| version.as_integer() != Some(1))
@@ -86,7 +121,7 @@ pub(super) fn format_sources(input: &Path) -> Result<BTreeSet<PathBuf>, Error> {
                 && !name.starts_with('.')
                 && name != "target"
                 && name != "dist"
-                && !entry.path().join(MANIFEST).exists()
+                && manifest_missing(&entry.path().join(MANIFEST))?
             {
                 collect(&entry.path(), files)?;
             } else if kind.is_file() && entry.path().extension().is_some_and(|ext| ext == "jk") {
@@ -124,10 +159,7 @@ impl Project {
         if let Ok(canonical) = manifest.canonicalize() {
             observe(&canonical);
         }
-        let text = fs::read_to_string(manifest).map_err(|e| io(manifest, e))?;
-        let mut table = text
-            .parse::<toml::Table>()
-            .map_err(|e| cli_argument_error(format!("Invalid {}: {e}", manifest.display())))?;
+        let mut table = read_manifest(manifest)?;
         if let Some(version) = table.remove("version") {
             if version.as_integer() != Some(1) {
                 return Err(cli_argument_error(

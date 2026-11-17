@@ -54,12 +54,7 @@ fn https_parallel_server_interoperates_and_drains_incomplete_handshakes() {
         .env("JOKY_TLS_CERT", "tests/fixtures/tls/server.pem")
         .env("JOKY_TLS_KEY", "tests/fixtures/tls/test-only-key.pem");
     let mut server = Running::start(command);
-    let port = server
-        .line()
-        .strip_prefix("listening ")
-        .unwrap()
-        .parse()
-        .unwrap();
+    let port = server.listening_port();
     let mut idle = connect(port);
     // Partial TLS record header parks in the TCP reactor.
     idle.write_all(&[22, 3]).unwrap();

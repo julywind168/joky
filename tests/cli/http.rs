@@ -15,7 +15,11 @@ fn http_reply(port: u16, fragments: &[&[u8]]) -> String {
     for bytes in fragments {
         stream.write_all(bytes).unwrap();
     }
-    stream.shutdown(std::net::Shutdown::Write).unwrap();
+    if let Err(error) = stream.shutdown(std::net::Shutdown::Write) {
+        // A peer that has already closed needs no EOF. Its response still has
+        // to satisfy the same framing and status assertions below.
+        assert_eq!(error.kind(), std::io::ErrorKind::NotConnected);
+    }
     let mut bytes = Vec::new();
     let read = stream.read_to_end(&mut bytes);
     let reply = String::from_utf8(bytes).unwrap();
@@ -237,12 +241,7 @@ fn http_server_serves_json_and_validates_framing() {
         let log_path = work.path().join(format!("requests-{backend}.jsonl"));
         command.stderr(std::fs::File::create(&log_path).unwrap());
         let mut server = Running::start(command);
-        let port = server
-            .line()
-            .strip_prefix("listening ")
-            .unwrap()
-            .parse()
-            .unwrap();
+        let port = server.listening_port();
         let health = http_reply(
             port,
             &[b"GET /health?probe=1 HTTP/1.1\r\nHost: localhost\r\n\r\n"],
@@ -400,12 +399,7 @@ fn http_state_is_shared_until_admitted_requests_drain() {
             command
         };
         let mut server = Running::start(command);
-        let port = server
-            .line()
-            .strip_prefix("listening ")
-            .unwrap()
-            .parse()
-            .unwrap();
+        let port = server.listening_port();
         let mut clients = [connect(port), connect(port)];
         for client in &mut clients {
             client
@@ -494,12 +488,7 @@ fn main() @suspends -> Int32 {
         }
         command.stderr(std::fs::File::create(work.path().join("requests.jsonl")).unwrap());
         let server = Running::start(command);
-        let port = server
-            .line()
-            .strip_prefix("listening ")
-            .unwrap()
-            .parse()
-            .unwrap();
+        let port = server.listening_port();
         (server, port)
     };
     let (mut server, port) = start(false);

@@ -5,7 +5,6 @@ mod version;
 
 fn main() {
     println!("cargo::rustc-check-cfg=cfg(joky_bootstrap)");
-    println!("cargo::rerun-if-changed=src/stdlib");
     let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let source = version::source(&root);
     for input in version::SOURCE_INPUTS {

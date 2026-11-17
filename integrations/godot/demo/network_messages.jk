@@ -45,7 +45,7 @@ fn task_messages(port: Int32) @suspends {
     task.call(&method)
 }
 fn wait(connection: &mut BufferedTcp) @suspends {
-    connection.read_message(16);
+    let _ = connection.read_message(16)
     ensure(false)
 }
 fn task_wait(port: Int32) @suspends {

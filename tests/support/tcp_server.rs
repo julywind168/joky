@@ -25,6 +25,21 @@ impl Running {
         });
         Self { child, lines }
     }
+    #[track_caller]
+    pub(crate) fn listening_port(&self) -> u16 {
+        // Running a source file compiles it before the listener can report its port.
+        let ready = self
+            .lines
+            .recv_timeout(Duration::from_secs(120))
+            .expect("server startup deadline");
+        ready
+            .strip_prefix("listening ")
+            .expect("expected listening port")
+            .parse()
+            .unwrap()
+    }
+
+    #[track_caller]
     pub(crate) fn line(&self) -> String {
         self.lines
             .recv_timeout(Duration::from_secs(30))

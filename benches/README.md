@@ -256,8 +256,9 @@ python3 benches/chat-workers.py run \
 ```
 
 输出目录必须不存在；独立重跑时复用同一 `--build`，更换 `--output`。
-prepare 复制 `examples/chat` 到输出目录，只将两个监听端口改为 0，并将初始余额从 500 分提高到
-10¹² 分以支持持续发送。保留正常扣费、事务、队列、解析和广播逻辑，不修改仓库示例。
+prepare 复制 `examples/chat` 到输出目录，并将副本的初始余额从 500 分提高到
+10¹² 分以支持持续发送。run 启动 Joky 服务时通过 `JOKY_CHAT_PORT=0` 和 `JOKY_ADMIN_PORT=0` 请求动态端口。
+测试沿用示例的扣费、事务、队列、解析和广播逻辑。
 生成源码、打包资源、工具／运行时／应用 SHA-256、构建提交及 dirty 状态、Cargo.lock 和运行器快照均保存。
 `--profile` 是调用方对工具与运行时构建的声明，不是从二进制反推出的编译选项；
 Rust Release 不代表 Joky 生成代码另开了优化选项，后者仍使用当前默认设置。

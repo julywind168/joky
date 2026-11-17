@@ -31,6 +31,22 @@ fn static_traits_execute_borrowed_requirements_and_conditional_impls() {
 const FIXTURE: &str = include_str!("../../../../tests/fixtures/static_traits.jk");
 
 #[test]
+fn concrete_trait_impls_dispatch_and_derive_across_backends() {
+    let source = include_str!("../../../../tests/fixtures/concrete_trait_impls.jk");
+    for mode in [VmMode::Jit, VmMode::Interpreter] {
+        let mut vm = VmEngine::with_mode(mode);
+        vm.load_source(source).unwrap();
+        assert_eq!(vm.call_int32_0("check").unwrap(), 42);
+    }
+    #[cfg(unix)]
+    crate::backends::aot::tests::assert_sync_int32(
+        &crate::parser::parse(source).unwrap(),
+        "check",
+        42,
+    );
+}
+
+#[test]
 fn concrete_trait_impls_reject_overlap_missing_capabilities_and_partial_targets() {
     use crate::core::prepared::check_source;
     let base = "trait Mark {} struct Cell<T> { value: T }";
@@ -46,7 +62,7 @@ fn concrete_trait_impls_reject_overlap_missing_capabilities_and_partial_targets(
         ("type Alias = Cell<Int32> impl Mark for Alias {}", "aliases"),
         ("import joky/postgres fn invalid(row: &postgres.Row) { row.get::<Array<Int32>>(\"bytes\")! }", "does not satisfy"),
     ] {
-        // Imports precede the shared declarations, including the Drop case.
+        // Cases with imports provide their own declarations.
         let source = if body.starts_with("import") {
             body.to_owned()
         } else {

@@ -40,8 +40,7 @@ fn shutdown_tcp_stops_accepting_drains_and_cancels_at_deadline() {
             c
         };
         let mut process = Running::start(command);
-        let ready = process.line();
-        let port: u16 = ready.strip_prefix("listening ").unwrap().parse().unwrap();
+        let port = process.listening_port();
         let mut idle = connect(port);
         let mut active = connect(port);
         active
