@@ -11,6 +11,9 @@
 `--stress --release`。下面的计时命令是独立操作，不属于检查脚本，也没有 CI 耗时阈值。
 **正确性通过不代表性能未回退；短计时冒烟只检查运行器和产物，不能用来宣称提速。**
 
+如果构建目录有多个 Joky 运行时归档，可将下面命令中的 `cargo` 换成
+`./scripts/cargo-with-runtime.py`，使用本次 Cargo 配置对应的归档。`scripts/check.sh` 已自动执行这一步。
+
 需要 macOS/Linux、Rust 工具链和系统 `cc`：
 
 ```sh

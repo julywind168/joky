@@ -3,6 +3,35 @@ use super::*;
 
 #[test]
 #[cfg(unix)]
+fn test_runtime_archive_requires_an_unambiguous_selection() {
+    use crate::runtime::select_archive;
+
+    let work = Workspace::new();
+    let deps = work.path();
+    work.write("libjoky.a", "unhashed build output");
+    assert!(select_archive(deps, None)
+        .unwrap_err()
+        .to_string()
+        .contains("No Joky runtime"));
+
+    let first = deps.join("libjoky-first.a");
+    work.write("libjoky-first.a", "test profile");
+    assert_eq!(select_archive(deps, None).unwrap(), first);
+    assert!(select_archive(deps, Some(&deps.join("missing.a"))).is_err());
+
+    work.write("libjoky-second.a", "dev profile");
+    assert!(select_archive(deps, None)
+        .unwrap_err()
+        .to_string()
+        .contains("Multiple Joky runtime"));
+    assert_eq!(
+        select_archive(deps, Some(&first)).unwrap(),
+        first.canonicalize().unwrap()
+    );
+}
+
+#[test]
+#[cfg(unix)]
 fn built_program_matches_jit_output_and_avoids_native_symbol_collisions() {
     let work = Workspace::new();
     work.write(

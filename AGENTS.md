@@ -46,6 +46,9 @@ full 与 quick 运行相同的 Debug 检查，不必在同一版本上依次重�
   stress 默认在 Debug 下使用默认长输入；较慢时优先缩小到受影响用例，不自动切换 Release。
 - 脚本从自身路径定位仓库根目录，任意目录可调用；首个失败即停。
 - 聚焦单个用例时直接用 cargo 更快：`cargo test <名字>`、`cargo test --test cli`。
+- 原生测试和基准优先使用 `JOKY_RUNTIME`，直接运行 Cargo 时也可自动选用同目录唯一的归档。
+  遇到多个归档时用 `./scripts/cargo-with-runtime.py test <名字>` 或
+  `./scripts/cargo-with-runtime.py bench --bench <名字>`，由 Cargo 提供本次配置对应的路径。
 - 默认测试只保留独有的回归责任。新增前检查同一 fixture、诊断、边界是否已有覆盖；
   三后端覆盖按行为在整套测试中满足，不在 VM、AOT、CLI 各层重复同一矩阵。
   静态拒绝矩阵使用共享前端，入口错误一致性与失败后旧模块可用性集中验证。

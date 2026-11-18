@@ -14,7 +14,7 @@ Release acceptance (when requested): run --full --release and --stress --release
 --quick: explicitly select the default quick mode.
 --help:  show this help.
 
-Requires the Rust toolchain and cc on macOS/Linux. No Lua or timed benchmarks.
+Requires Python 3, the Rust toolchain and cc on macOS/Linux. No Lua or timed benchmarks.
 EOF
 }
 
@@ -60,15 +60,15 @@ run() {
 
 if [ "$mode" = stress ]; then
     # Keep expensive sweeps independent of the normal development checks.
-    run cargo test "$@" exhaustive_ -- --ignored
-    run cargo test "$@" --bench while
-    run cargo test "$@" --bench map
+    run ./scripts/cargo-with-runtime.py test "$@" exhaustive_ -- --ignored
+    run ./scripts/cargo-with-runtime.py test "$@" --bench while
+    run ./scripts/cargo-with-runtime.py test "$@" --bench map
 else
     run cargo fmt -- --check
     run cargo clippy --all-targets -- -D warnings
-    run cargo test "$@"
+    run ./scripts/cargo-with-runtime.py test "$@"
     # Preserve boundary sizes, seeds and all backends in the selected profile.
-    run cargo test "$@" --bench while -- --iterations 0,1000
-    run cargo test "$@" --bench map -- --iterations 0,32
+    run ./scripts/cargo-with-runtime.py test "$@" --bench while -- --iterations 0,1000
+    run ./scripts/cargo-with-runtime.py test "$@" --bench map -- --iterations 0,32
 fi
 printf '\nChecks passed (%s, %s). No performance measurements were run.\n' "$mode" "$profile"
