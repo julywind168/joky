@@ -1030,49 +1030,7 @@ pub(super) fn check_module(
             }
         }
         buffers::check_function(body, info)?;
-        let mut local_bytes = 0usize;
-        for (op, span) in body.ops.iter_spanned() {
-            let storage = match op {
-                Op::Local {
-                    target,
-                    value: None,
-                    ..
-                } if target.is_closure_value() => None,
-                Op::Local { target, .. } if !target.is_place() => Some(target),
-                _ => None,
-            };
-            for target in storage.into_iter() {
-                if target
-                    .scalar_types()
-                    .iter()
-                    .any(|ty| matches!(ty, Type::Parameter(_) | Type::Projection(_)))
-                {
-                    continue;
-                }
-                let layout = target
-                    .storage_layout()
-                    .map_err(|e| type_error(span, ErrorCode::ResourceLimit, e.to_string()))?;
-                local_bytes = local_bytes
-                    .checked_add(layout.size.max(1))
-                    .and_then(|n| {
-                        n.checked_add(
-                            if info.suspends {
-                                layout.align.max(8)
-                            } else {
-                                layout.align
-                            } - 1,
-                        )
-                    })
-                    .filter(|&n| n <= 64 * 1024)
-                    .ok_or_else(|| {
-                        type_error(
-                            span,
-                            ErrorCode::ResourceLimit,
-                            "Borrowed local storage exceeds the 64 KiB function limit",
-                        )
-                    })?;
-            }
-        }
+        body.check_local_storage_limit(info.suspends)?;
         for ty in info
             .signature
             .params

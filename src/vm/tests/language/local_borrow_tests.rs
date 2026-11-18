@@ -230,6 +230,53 @@ fn local_borrows_interpreter_slices_cancel_reload_and_exhaustion_keep_places_val
 }
 
 #[test]
+fn local_borrows_charge_the_root_and_label_the_field_use() {
+    let padding = (1..63)
+        .map(|i| format!("f{i}: Int64"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let pages = (0..127)
+        .map(|i| format!("p{i}: Page"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let source = format!(
+        "
+        struct Page {{ hp: Int64, mp: Int64, {padding} }}
+        struct Player {{ hp: Int64, {padding}, {pages} }}
+        fn read_hp(value: &Int64) -> Int64 {{ *value }}
+        fn health(player: Player) -> Int64 {{
+            {{ let player: UInt8 = 0; let _ = &player }}
+            read_hp(&player.hp)
+        }}
+    "
+    );
+    // The parameter costs 65528 bytes plus 7 for alignment. Its shadow uses the last byte.
+    let modules = crate::ModuleSources::new();
+    crate::core::prepared::check_source(&source, &modules).unwrap();
+    let suspending = source.replace("health(player: Player)", "health(player: Player) @suspends");
+    let error = super::support::frontend_error(&suspending, &modules);
+    assert_eq!(error.span().unwrap().slice(&suspending), Some("&player"));
+    assert!(error.message().contains("player: UInt8"));
+    assert!(error.message().contains("8 bytes including alignment"));
+    assert!(error.message().contains("65535 bytes already reserved"));
+
+    let large = source.replace("struct Player {", "struct Player { mp: Int64,");
+    let error = super::support::frontend_error(&large, &modules);
+    assert_eq!(error.code(), crate::ErrorCode::ResourceLimit);
+    assert_eq!(error.span().unwrap().slice(&large), Some("&player.hp"));
+    assert!(error
+        .message()
+        .contains("borrowing `player.hp` requires the entire root `player: Player`"));
+    assert!(error.message().contains("65543 bytes including alignment"));
+    assert!(error.message().contains("0 bytes already reserved"));
+    assert!(error
+        .labels()
+        .iter()
+        .any(|label| label.kind == crate::ErrorLabelKind::Secondary
+            && label.span.slice(&large) == Some("player: Player")));
+}
+
+#[test]
 fn local_borrows_bound_frame_storage_and_report_allocation_failure() {
     let fields = (0..64)
         .map(|i| format!("f{i}: Int64"))
@@ -240,22 +287,36 @@ fn local_borrows_bound_frame_storage_and_report_allocation_failure() {
         .collect::<Vec<_>>()
         .join(", ");
     let locals = (0..128)
-        .map(|i| format!("let x{i} = seed; (*(&x{i}));"))
+        .map(|i| format!("let x{i} = seed; let _ = &x{i};"))
         .collect::<Vec<_>>()
         .join(" ");
     let source =
         format!("struct Large {{ {fields} }} fn f() {{ let seed = Large {{ {init} }}; {locals} }}");
-    for mode in [VmMode::Jit, VmMode::Interpreter] {
-        let error = VmEngine::with_mode(mode).load_source(&source).unwrap_err();
+    let check_limit = |error: crate::Error| {
         assert_eq!(error.code(), crate::ErrorCode::ResourceLimit, "{error}");
-        assert!(error.message().contains("64 KiB"), "{error}");
+        assert_eq!(error.span().unwrap().slice(&source), Some("&x126"));
+        for detail in [
+            "64 KiB",
+            "x126: Large",
+            "519 bytes including alignment",
+            "65394 bytes already reserved",
+        ] {
+            assert!(error.message().contains(detail), "{error}");
+        }
+        assert!(error
+            .labels()
+            .iter()
+            .any(|label| label.span.slice(&source) == Some("let x126 = seed")));
+    };
+    for mode in [VmMode::Jit, VmMode::Interpreter] {
+        check_limit(VmEngine::with_mode(mode).load_source(&source).unwrap_err());
     }
-    let error = crate::aot::AotCompiler::new("local-budget")
-        .unwrap()
-        .compile_module(&crate::parser::parse(&source).unwrap())
-        .unwrap_err();
-    assert_eq!(error.code(), crate::ErrorCode::ResourceLimit);
-    assert!(error.message().contains("64 KiB"));
+    check_limit(
+        crate::aot::AotCompiler::new("local-budget")
+            .unwrap()
+            .compile_module(&crate::parser::parse(&source).unwrap())
+            .unwrap_err(),
+    );
 
     struct Reset(usize);
     impl Drop for Reset {

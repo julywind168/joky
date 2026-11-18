@@ -609,6 +609,8 @@ pub(crate) struct FunctionPlan {
     graph_loop_depth: Option<usize>,
     graph_handles: std::collections::HashSet<usize>,
     borrowed_names: locals::BorrowedLocals,
+    /// Diagnostic origins keyed by the destination of each named stable local.
+    local_storage_origins: HashMap<usize, locals::LocalStorageOrigin>,
     /// Source bindings keyed by their stable IR storage slots, including shadowed names.
     diagnostic_bindings: HashMap<usize, (String, Span, Type)>,
     semantics: Option<crate::core::semantics::Recorder>,
@@ -1537,6 +1539,7 @@ impl FunctionPlan {
             graph_loop_depth: None,
             graph_handles: Default::default(),
             borrowed_names: locals::borrowed_names(&f.body),
+            local_storage_origins: HashMap::new(),
             diagnostic_bindings: HashMap::new(),
             semantics,
             local_scopes: vec![Vec::new()],

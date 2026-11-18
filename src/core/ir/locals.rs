@@ -2,6 +2,13 @@
 use super::*;
 use std::collections::HashSet;
 
+pub(super) const LOCAL_STORAGE_LIMIT: usize = 64 * 1024;
+
+pub(super) struct LocalStorageOrigin {
+    name: String,
+    first_borrow: Option<(Span, String)>,
+}
+
 // A projection stays within one local object; it never follows a reference.
 pub(super) fn local_path(mut expr: &Expr) -> Option<(&str, Vec<String>)> {
     let mut path = Vec::new();
@@ -246,6 +253,60 @@ fn names_capture_place(names: &BorrowedLocals, name: &str) -> bool {
 }
 
 impl FunctionPlan {
+    pub(super) fn check_local_storage_limit(&self, suspends: bool) -> Result<(), Error> {
+        let mut used = 0;
+        for (op, declaration) in self.ops.iter_spanned() {
+            let Op::Local { dst, value, target } = op else {
+                continue;
+            };
+            if target.is_place() || (value.is_none() && target.is_closure_value()) {
+                continue;
+            }
+            // Check the concrete layout when the generic function is instantiated.
+            if target
+                .scalar_types()
+                .iter()
+                .any(|ty| matches!(ty, Type::Parameter(_) | Type::Projection(_)))
+            {
+                continue;
+            }
+
+            let layout = target
+                .storage_layout()
+                .map_err(|e| type_error(declaration, ErrorCode::ResourceLimit, e.to_string()))?;
+            let align = if suspends {
+                layout.align.max(8)
+            } else {
+                layout.align
+            };
+            let bytes = layout.size.max(1).saturating_add(align - 1);
+            if bytes > LOCAL_STORAGE_LIMIT - used {
+                let origin = self.local_storage_origins.get(&dst.index);
+                let root = match origin {
+                    Some(origin) => format!("the entire root `{}: {target}`", origin.name),
+                    None => format!("temporary storage for `{target}`"),
+                };
+                let (span, reason) = match origin.and_then(|o| o.first_borrow.as_ref()) {
+                    Some((span, path)) => (*span, format!("borrowing `{path}` requires {root}")),
+                    None => (*declaration, root),
+                };
+                let mut error = type_error(&span, ErrorCode::ResourceLimit, format!(
+                    "Borrowed local storage exceeds the 64 KiB function limit ({LOCAL_STORAGE_LIMIT} bytes): {reason} ({bytes} bytes including alignment), with {used} bytes already reserved"
+                ));
+                if let Some(origin) = origin.filter(|_| span != *declaration) {
+                    error = error.with_label(
+                        *declaration,
+                        crate::ErrorLabelKind::Secondary,
+                        format!("Root `{}: {target}` declared here", origin.name),
+                    );
+                }
+                return Err(error);
+            }
+            used += bytes;
+        }
+        Ok(())
+    }
+
     /// Reserve backing bytes after reference checking and template removal.
     /// A frame's slot allocation is stable across polls; loop entries reuse it.
     pub(super) fn reserve_cps_locals(&mut self) -> Result<(), Error> {
@@ -343,6 +404,15 @@ impl FunctionPlan {
                 && (target.is_copy_scalar() || target.is_aggregate())
         {
             let dst = self.slot(Type::reference(target.clone(), true))?;
+            if !target.is_place() && !name.starts_with('$') {
+                self.local_storage_origins.insert(
+                    dst.index,
+                    LocalStorageOrigin {
+                        name: name.into(),
+                        first_borrow: None,
+                    },
+                );
+            }
             self.emit(Op::Local {
                 dst: dst.clone(),
                 value: binding.slot.clone(),
@@ -554,6 +624,15 @@ impl FunctionPlan {
                 ErrorCode::InvalidAssignment,
                 "Exclusive local borrowing requires a var binding",
             ));
+        }
+        if let Some(origin) = binding
+            .place
+            .as_ref()
+            .and_then(|place| self.local_storage_origins.get_mut(&place.index))
+        {
+            if origin.first_borrow.is_none() {
+                origin.first_borrow = expression_path(operand).map(|path| (span, path));
+            }
         }
         if binding
             .slot

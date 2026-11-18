@@ -439,7 +439,9 @@ pub(super) fn lower(
                 total.checked_add(layout.size.max(1) + layout.align.max(8) - 1)
             })
         });
-        let Some(mut remaining) = local_bytes.and_then(|n| (64 * 1024usize).checked_sub(n)) else {
+        let Some(mut remaining) =
+            local_bytes.and_then(|n| locals::LOCAL_STORAGE_LIMIT.checked_sub(n))
+        else {
             continue;
         };
         for (pc, (mut op, span)) in body.ops.take_spanned().enumerate() {
