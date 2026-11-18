@@ -99,10 +99,10 @@ fn module_constants_cover_every_scalar_kind() {
         "const U8: UInt8 = uint8(200) ",
         "const U16: UInt16 = uint16(60000) ",
         "const U32: UInt32 = uint32(4000000) ",
-        "const U64: UInt64 = uint64(0) ",
+        "const U64: UInt64 = uint64(0xffff_ffff_ffff_ffff) ",
         "const CH: Rune = 'A' ",
         "const FLAG: Bool = !false ",
-        "fn main() -> Int32 { I32 }",
+        "fn main() -> Int32 { if U64 == 18446744073709551615 { I32 } else { 0 } }",
     );
     assert_eq!(evaluate(source, &ModuleSources::new()), -7);
 }

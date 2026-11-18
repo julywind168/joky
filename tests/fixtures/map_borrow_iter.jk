@@ -137,7 +137,7 @@ fn consume(action: Int32) -> Int32 {
 }
 fn pending() @suspends -> Int32 {
     var table = owned_table()
-    var ordinal = 0
+    var ordinal: UInt64 = 0
     for index, (key, value) in &mut table {
         expect(index == ordinal)
         ordinal += 1

@@ -379,8 +379,14 @@ fn integer_conversion_output_diagnostics_and_operand_failures_match_frontends() 
             "fn main() { let n: Int64 = int32(1) }",
             "Type annotation mismatch",
         ),
-        ("fn main() { int64(2147483648) }", "outside Int32 range"),
-        ("fn main() { uint64(0xffff_ffff) }", "outside Int32 range"),
+        (
+            "fn main() { int64(9223372036854775808) }",
+            "outside Int64 range",
+        ),
+        (
+            "fn main() { uint32(0x1_0000_0000) }",
+            "outside UInt32 range",
+        ),
         (
             "fn int32(n: Int32) -> Int32 { n } fn main() {}",
             "Reserved integer conversion",

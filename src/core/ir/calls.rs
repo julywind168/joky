@@ -412,8 +412,30 @@ impl FunctionPlan {
                     format!("Integer conversion `{callee}` expects exactly one argument"),
                 ));
             };
-            // The target is not an expected source type. Unconstrained
-            // integer literals still default to Int32.
+            if let Expr::Literal {
+                literal:
+                    Literal::Integer {
+                        magnitude,
+                        negative,
+                    },
+                ..
+            } = arg
+            {
+                // A representable literal needs no conversion. Keep wrapping from
+                // Int32 for calls such as uint64(-1) and int8(255).
+                if target.accepts_literal(*magnitude, *negative)
+                    || !IntegerType::Int32.accepts_literal(*magnitude, *negative)
+                {
+                    return self.expr_expected(
+                        arg,
+                        vars,
+                        functions,
+                        suspends,
+                        types,
+                        Some(&target.ty()),
+                    );
+                }
+            }
             let Flow::Value(value) = self.expr(arg, vars, functions, suspends, types)? else {
                 return Ok(Flow::Diverged);
             };

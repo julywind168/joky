@@ -383,6 +383,8 @@ Map 按值循环仍显式使用 into_entries，固定数组与通用引用 trait
 
 ## 12. 循环编号与 Map 解构设计（2026-10-24）
 
+本节及后续实现记录描述当时的编号推导。现行语言已将循环编号固定为 UInt64，见[可选循环编号](language.md#可选循环编号)。
+
 用 for 自身的可选编号取代库级 enumerate：for value in input 保持不变，
 for index, pattern in input 增加从循环体用法推导的整数编号。顶层逗号区分编号和元素绑定，
 括号内的逗号仍是元素解构；Map 可写 for (key, value) in &table，或

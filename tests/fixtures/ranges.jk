@@ -58,7 +58,7 @@ fn compute() -> Int32 {
     var total = 0
     for index, value in 1..=4 {
         if value == 2 { continue }
-        total += index + value
+        total += int32(index) + value
         if value == 3 { break }
     }
     expect(total == 6)
@@ -83,7 +83,7 @@ fn pending() @suspends -> Int32 {
     record(-99)
     var total = 0
     for index, value in delayed_value(record(0))..=delayed_value(record(2)) {
-        expect(value == index + 1)
+        expect(value == int32(index) + 1)
         total += delayed_value(record(value + 10))
     }
     expect(total == 39 && guard.id == 99)

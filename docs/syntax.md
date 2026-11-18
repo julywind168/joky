@@ -67,7 +67,7 @@ FS6 增加 read_all/write_all 与 read_text/write_text，读取另提供显式 `
 | 导入位置 | 已实现，必须在所有类型及函数声明前 | 保留；注释、空白和空分号不影响位置 |
 | `if` / `else` / `else if` | 已实现 | 分支同型；无 else 时为 Unit |
 | `return`、`break` / `continue` | 已实现 | 共享 IR 检查类型、跳转范围和不可达路径 |
-| `for [index,] pattern in input` | 已实现 Iterator/IntoIterator、八种整数的泛型半开/闭区间 range、Array 消费与借用、Slice/Map 借用自动转换、整数编号推导、Map 键值解构及共享循环清理 | 范围运算符与组合器见 [分阶段计划](for-iterators.md) |
+| `for [index,] pattern in input` | 已实现 Iterator/IntoIterator、八种整数的泛型半开/闭区间 range、Array 消费与借用、Slice/Map 借用自动转换、UInt64 循环编号、Map 键值解构及共享循环清理 | 范围运算符与组合器见 [分阶段计划](for-iterators.md) |
 | 一元 `-` / `!` / `~`、Bool 相等比较 | 已实现 | 保留；比较不可连续书写 |
 | 短路 `&&` / `\|\|` | 已实现 | 保留；跳过的路径仍静态检查 |
 | 时长字面量 | 已实现 `ns/us/ms/s/min/h` 后缀、精确十进制换算及独立的 `joky/time.Duration` | 等待与超时见 [language.md](language.md#时长字面量与-jokytime) |
@@ -333,7 +333,7 @@ Array.into_iter 按原顺序消费元素，Array 与 Slice 的 iter/iter_mut 通
 Map 的 keys/values/values_mut 切片可通过相同接口进行单列遍历；
 Map.iter/iter_mut 每轮提供 Entry 借用视图，键只读、值按游标权限访问。
 for (key, value) in &table 支持键值解构；for index, (key, value) in &mut table
-再增加编号。编号根据循环体推导统一整数类型，无约束时默认 Int32，冲突报错。
+再增加从零开始的 UInt64 编号。需要其他整数类型时显式转换。
 借用游标使用 advance/current 两步接口，不改变普通 Iterator 的 @noescape 契约。
 普通输入经 IntoIterator 转换一次；Array 支持按值消费以及 &values / &mut values 借用入口。
 Slice 与 Map 引用也自动生成借用游标，自定义普通容器可实现 IntoIterator。
@@ -666,8 +666,8 @@ fn uint64<T: Integer>(value: T) -> UInt64
 这里 `Integer` 表示待设计的静态整数约束，目标覆盖八种定宽整数；
 不包含 Bool、浮点、文本或仅在底层使用整数存储的 opaque 类型。
 **当前转换仍是编译器内建调用；无约束的泛型函数已实现，但以上 Integer 约束声明仍不可直接编写**，也未引入普通函数重载。
-类型参数从实参自身推导，结果类型不反向约束实参；无约束字面量仍默认 Int32。
-因此 `int64(2147483648)` 越界，而先绑定 `let n: Int64 = 2147483648` 后调用 `int32(n)` 得 `-2147483648`。
+整数转换可用目标类型为直接传入的整数字面量定型，例如 `int64(2147483648)`。
+已有类型的实参保留源类型，例如绑定 `let n: Int64 = 2147483648` 后调用 `int32(n)` 得 `-2147483648`。
 
 wrapping 转换窄化保留低位，宽化按源类型符号扩展或零扩展，同位宽保持位模式；
 函数名决定如何解释结果。转换自身不失败，但实参的失败、挂起和提前跳转仍正常传播。

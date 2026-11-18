@@ -16,8 +16,8 @@ fn arrays() {
     for value in &values { total += *value }
     println(total) // 60
 
-    // index starts at zero; adding to Int32 elements infers Int32.
-    for index, value in &mut values { *value += index }
+    // Convert the UInt64 index when adding it to an Int32 element.
+    for index, value in &mut values { *value += int32(index) }
 
     total = 0
     // Iterating by value consumes the array.
@@ -28,7 +28,7 @@ fn arrays() {
 fn index_types() {
     let values = [10, 20, 30]
     var total: Int32 = 0
-    // get requires UInt64, so index is UInt64 even though total is Int32.
+    // The UInt64 index can be passed directly to get.
     for index, _ in &values { total += values.get(index).unwrap_or(0) }
     println(total) // 60
 }
@@ -37,7 +37,7 @@ fn tuple_items() {
     var total = 0
     // The outer comma introduces an index; parentheses destructure each item.
     for index, (left, right) in [(10, 20), (30, 40)] {
-        total += index + left + right
+        total += int32(index) + left + right
     }
     println(total) // 101
 }
@@ -54,7 +54,7 @@ fn maps() {
 
     // With an index: key stays shared, value becomes &mut Int32.
     // Map order is unspecified; index is only this traversal's ordinal.
-    for index, (key, value) in &mut scores { *value += *key + index }
+    for index, (key, value) in &mut scores { *value += *key + int32(index) }
 
     total = 0
     for (_, value) in &scores { total += *value }

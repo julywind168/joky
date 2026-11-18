@@ -2013,23 +2013,12 @@ fn for_indexed_executes_in_standalone_aot() {
         };
         let effect = if suspends { "@suspends" } else { "" };
         work.write("indexed.jk", &format!(
-            "import joky/io.{{println}}\nimport joky/task\n{source}\nfn main() {effect} {{ println(compute()); println(boundary(128)); println(unsigned_boundary(256)); }}"
+            "import joky/io.{{println}}\nimport joky/task\n{source}\nfn main() {effect} {{ println(compute()); println(last_index(257)); }}"
         ));
         success(&work.cli(&["build", "--no-prelude", "indexed.jk"]));
         let output = Command::new(work.path().join("indexed")).output().unwrap();
         success(&output);
-        assert_eq!(output.stdout, b"42\n127\n255\n");
-    }
-    for body in [
-        "boundary(129)",
-        "unsigned_boundary(257)",
-        "overflow_owned()",
-    ] {
-        work.write("overflow.jk", &format!("{source}\nfn main() {{ {body}; }}"));
-        success(&work.cli(&["build", "--no-prelude", "overflow.jk"]));
-        let output = Command::new(work.path().join("overflow")).output().unwrap();
-        assert_eq!(output.status.code(), Some(1));
-        assert!(String::from_utf8_lossy(&output.stderr).contains("For index overflow"));
+        assert_eq!(output.stdout, b"42\n256\n");
     }
 }
 

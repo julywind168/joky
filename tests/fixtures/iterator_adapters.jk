@@ -70,7 +70,7 @@ fn compute() -> Int32 {
     let filtered = iter.filter(mapped, even)
     var result = 0
     for index, (left, right) in iter.zip(iter.take(filtered, 3), 10..20) {
-        result += left + right - index
+        result += left + right - int32(index)
     }
     expect(result == 42)
     var offset = 0

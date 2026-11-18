@@ -142,11 +142,14 @@ pub(crate) fn indexed_for_u64_boundary() -> Module {
         r#"
         import joky/iter.{range}
         import joky/check.{assert}
+        import joky/array.{type Array}
         fn boundary(count: Int32) -> Int32 {
+            var items = Array.new::<String>()
+            for _ in range(0, count) { items.push("owned") }
             var total = 0
-            for index, _ in range(0, count) {
-                let actual: UInt64 = index
-                assert(actual >= 18446744073709551614, "Invalid boundary index")
+            for index, item in items {
+                assert(index == 18446744073709551614 + uint64(total), "Invalid boundary index")
+                assert(item == "owned", "Invalid boundary item")
                 total += 1
             }
             total

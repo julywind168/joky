@@ -25,7 +25,7 @@ fn map_borrow_iter_keeps_iteration_descriptor_storage_bounded() {
             let before = live_allocations()
             var count = 0
             for index, (key, value) in &mut *cursor {
-                if live_allocations() != before || index != count { return -3 }
+                if live_allocations() != before || index != uint64(count) { return -3 }
                 *value += *key
                 count += 1
             }

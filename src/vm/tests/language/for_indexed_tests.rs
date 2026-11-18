@@ -1,29 +1,17 @@
 use super::support::*;
 use super::VmMode;
-const SOURCE: &str = include_str!("../../../../tests/fixtures/for_indexed.jk");
 
 #[test]
-fn for_indexed_rejects_conflicting_types_and_invalid_patterns() {
-    for body in [
-        "let a: Int32 = i; let b: UInt64 = i;",
-        "let a: UInt64 = i; let b: Int32 = i;",
-        "let a: Float64 = i;",
-        "let a = i; let b: UInt64 = a; let c: Int16 = i;",
-        "if true { signed8(i); } else { unsigned64(i); }",
-        "expect(i < uint64(2)); signed8(i);",
-        "let n = if true { i } else { uint64(2) }; signed8(i);",
-        "let f = || -> UInt64 { i }; signed8(i);",
-        "i += 1",
+fn for_indexed_rejects_implicit_conversions_and_invalid_patterns() {
+    for (body, message) in [
+        ("let n: Int32 = i;", "expected Int32, got UInt64"),
+        ("take(i);", "expected UInt8, got UInt64"),
+        ("i += 1", "immutable binding"),
     ] {
-        let source = format!("{SOURCE}\nfn bad() {{ for i, _ in range(0, 2) {{ {body} }} }}");
+        let source = format!("fn take(n: UInt8) {{}} fn bad() {{ for i, _ in [0] {{ {body} }} }}");
         let error = frontend_error(&source, &crate::ModuleSources::new());
+        assert!(error.message().contains(message), "{body}: {error}");
         assert!(error.span().is_some(), "{body}: {error}");
-        if body != "i += 1" {
-            assert!(
-                error.message().contains("Cannot infer one integer type"),
-                "{body}: {error}"
-            );
-        }
     }
     for source in [
         "for i, i in [1] {}",

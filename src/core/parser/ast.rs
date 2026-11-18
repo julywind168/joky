@@ -61,7 +61,7 @@ pub enum Literal {
 /// Expression
 #[derive(joky_image_derive::Image, Debug, Clone, PartialEq)]
 pub enum Expr {
-    /// Compiler-authored indexed loop body; integer type is inferred before lowering.
+    /// Compiler-authored loop body with an immutable UInt64 index.
     IndexedLoop(Box<IndexedLoop>),
     /// An independently queued, compiler-checked state operation.
     When(Box<When>),

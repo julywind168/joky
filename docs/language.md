@@ -1903,11 +1903,14 @@ let large: UInt64 = 0x1_0000_002a
 let low = int32(large)            // 42
 ```
 
-**转换目标不参与实参的字面量定型。** 实参按自身上下文检查，无约束时仍默认 Int32；
-所以 `int64(2147483648)` 和 `uint32(0xffff_ffff)` 报 Int32 字面量越界。
-应先写 `let n: Int64 = 2147483648` 或 `let bits: UInt32 = 0xffff_ffff` 再转换；
-如果只需相应类型的字面量，直接用类型注解即可，无需转换。
-同理，`int64(0x7fff_ffff + 1)` 先在 Int32 中环绕，再扩展为 `-2147483648`。
+直接传入整数字面量时，优先按转换目标定型。比如 `int64(2147483648)` 得到 Int64 的
+2147483648，`uint32(0xffff_ffff)` 得到 UInt32 的最大值。
+若目标类型容不下该字面量，但 Int32 可以表示，就从 Int32 做 wrapping 转换，
+例如 `int8(255)` 得到 -1，`uint64(-1)` 得到 UInt64 的最大值。
+两种类型均无法表示时在字面量处报错，例如 `uint32(0x1_0000_0000)`。
+
+变量和复合表达式沿用实参自己的类型。`int64(0x7fff_ffff + 1)` 先按 Int32 相加，
+再将环绕后的结果扩展为 Int64 的 -2147483648。
 外层返回值、赋值或运算上下文不改变转换的返回类型；`let n: Int64 = int32(1)` 仍报类型不匹配。
 
 这些小写名称不是词法关键字，但保留在全局函数命名空间：用户函数、extern 和宿主绑定不能重定义。
@@ -4220,19 +4223,17 @@ match 中的范围见[整数范围模式](#整数范围模式)。
 ```joky
 fn numbered_sum() -> Int32 {
     var total = 0
-    for index, value in [10, 20, 30] { total += index + value }
+    for index, value in [10, 20, 30] { total += int32(index) + value }
     total
 }
 ```
 
-编号只能是一个名称或 `_`，是本轮内不可变的局部绑定。根据循环体的整数运算、赋值与
-函数参数等用法推导统一的 Int8/16/32/64 或 UInt8/16/32/64 类型；无约束时默认
-Int32。同一编号不能在不同位置隐式变成不同类型，约束冲突时报错，需要混用时显式转换。
-例如 `total: Int32` 的 `total += index` 推导 Int32，数组的 `get(index)` 推导 UInt64。
-编号类型与元素类型独立。
+编号只能是一个名称或 `_`。每一轮的编号都是不可变的 UInt64，可以直接用作数组下标
+或传给 `get(index)`。与其他整数类型混算时需要显式转换，如上例的 `int32(index)`。
+元素类型由迭代器决定。
 
 每个循环各自计数；continue 仍计入已取出的元素，break/return 提前结束，挂起恢复不重计。
-推导类型的最大编号可以使用；若此后再成功取出一项，报 `For index overflow`，
+UInt64 的最大编号可以使用；若此后再成功取出一项，报 `For index overflow`，
 正常耗尽则不报错。普通 `for pattern in input` 不增加计数器。
 
 ### Map 键值解构
@@ -4247,7 +4248,7 @@ fn numbered_scores() -> Int32 {
     scores.insert(1, 10)
     scores.insert(2, 20)
     for index, (key, value) in &mut scores {
-        *value += *key + index
+        *value += *key + int32(index)
     }
     var total = 0
     for (_, value) in &scores { total += *value }

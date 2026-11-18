@@ -1,10 +1,10 @@
 fn main() {
-    let bits: UInt32 = 0xffff_ffff
+    let bits = uint32(0xffff_ffff)
     println(int32(bits))
     println(int64(bits))
     println(uint32(-1))
     println(uint64(-1))
-    let wide: UInt64 = 0x1_0000_002a
+    let wide = int64(0x1_0000_002a)
     println(int32(wide))
     println(int64(0x7fff_ffff + 1))
 }

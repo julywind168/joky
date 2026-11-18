@@ -155,19 +155,19 @@ fn integer_conversion_diagnostics_preserve_spans_and_failed_reload() {
             "int32(n) + n",
         ),
         (
-            "fn f() -> UInt64 { uint64(0xffff_ffff) }",
+            "fn f() -> UInt32 { uint32(0x1_0000_0000) }",
             ErrorCode::TypeMismatch,
-            "0xffff_ffff",
+            "0x1_0000_0000",
         ),
         (
-            "fn f() -> Int64 { int64(2147483648) }",
+            "fn f() -> Int64 { int64(2147483648 + 0) }",
             ErrorCode::TypeMismatch,
             "2147483648",
         ),
         (
-            "fn f() -> Int64 { int64(-9223372036854775808) }",
+            "fn f() -> Int64 { int64(-9223372036854775809) }",
             ErrorCode::TypeMismatch,
-            "-9223372036854775808",
+            "-9223372036854775809",
         ),
         (
             "extern fn delay(n: Int32) @suspends -> Int32 fn f() { int64(delay(1)) }",
