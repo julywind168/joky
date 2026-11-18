@@ -208,7 +208,7 @@ impl FunctionPlan {
     ) -> Result<(), Error> {
         let Some(value) = value else { return Ok(()) };
         // Tuples include join results. References and user wrappers do not
-        // become must-use merely because they contain a Result somewhere.
+        // inherit the discard rule from their contents.
         let mut pending = vec![&value.ty];
         let mut seen = HashSet::new();
         while let Some(ty) = pending.pop() {
@@ -216,9 +216,12 @@ impl FunctionPlan {
                 Type::Tuple(tuple) if seen.insert(Arc::as_ptr(tuple)) => {
                     pending.extend(&tuple.elements);
                 }
-                Type::Enum(enumeration)
-                    if types.standard_success_variant(enumeration.id) == Some("Ok") =>
-                {
+                Type::Enum(enumeration) => {
+                    let name = match types.standard_success_variant(enumeration.id) {
+                        Some("Ok") => "Result",
+                        Some("Committed") => "Outcome",
+                        _ => continue,
+                    };
                     while let Expr::Block { exprs, .. }
                     | Expr::Unsafe { exprs, .. }
                     | Expr::Sequence {
@@ -233,7 +236,7 @@ impl FunctionPlan {
                     return Err(type_error(
                         &expression.span(),
                         ErrorCode::UnusedResult,
-                        "Unused Result may contain an unhandled error. Handle it with match or '?', return it, or use 'let _ =' to ignore it explicitly.",
+                        format!("Unused {name} may contain an unhandled error. Handle it with match or '?', return it, or use 'let _ =' to ignore it explicitly."),
                     ));
                 }
                 _ => {}

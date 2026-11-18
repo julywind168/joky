@@ -243,7 +243,7 @@ fn increment(start: Int32) -> Int32 {
    连续分号允许作为空连接，不产生副作用；单独的分号不产生有用值。
 5. 声明、赋值、while 和 branch 正常结束时返回 Unit；scope 返回主体末值，join 返回按源码顺序的结果元组（全 Unit 分支仍返回 Unit），race 返回获胜分支的值。尾随分号丢弃正常结果。
 
-标准 Result 及含 Result 的元组在上述丢弃位置报告 `unused_result`；包括使用分号的情况。
+直接丢弃标准 `Result`、`domain.Outcome` 或含有这两类值的元组会报告 `unused_result`，包括使用分号的情况。
 处理、传播或返回结果，或者用 `let _ = expression` 明确忽略。完整规则见[语言参考](language.md#分号与表达式序列)。
 
 ```joky

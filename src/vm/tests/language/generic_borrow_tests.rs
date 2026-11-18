@@ -87,10 +87,28 @@ fn discarded_results_follow_standard_identity_and_generic_substitution() {
         let error = vm.load_source(source).unwrap_err();
         assert_eq!(error.code(), ErrorCode::UnusedResult, "{source}: {error}");
     }
+    let prefix = "import joky/domain.{type Outcome as Decision}
+        type Alias<T> = Decision<T, String>
+        fn attempt() -> Alias<Int32> { Decision.Rejected(\"denied\") }";
+    for (body, marked) in [
+        ("attempt();", "attempt()"),
+        ("while false { (1, (attempt(), 2)) }", "(1, (attempt(), 2))"),
+    ] {
+        let source = format!("{prefix} fn bad() {{ {body} }}");
+        let mut vm = VmEngine::new();
+        vm.set_prelude_enabled(false);
+        let error = vm.load_source(&source).unwrap_err();
+        assert_eq!(error.code(), ErrorCode::UnusedResult, "{error}");
+        assert_eq!(error.span().unwrap().slice(&source), Some(marked));
+        assert!(error.message().contains("Unused Outcome"));
+    }
     let mut vm = VmEngine::new();
     vm.set_prelude_enabled(false);
     vm.load_source(
-        "enum Result { Ok(Int32), Err(Int32) } fn main() -> Int32 { Result.Err(1); 42 }",
+        "import joky/domain
+         enum Result { Ok(Int32), Err(Int32) }
+         enum Outcome { Committed(Int32), Rejected(Int32), Failed(Int32) }
+         fn main() -> Int32 { Result.Err(1); Outcome.Rejected(1); 42 }",
     )
     .unwrap();
     assert_eq!(vm.call_int32_0("main").unwrap(), 42);

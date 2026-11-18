@@ -39,6 +39,8 @@ fn lifecycle() @suspends -> Int32 {
     assert(state.accept()! == "committed")
     match forward(reject(state)) { Rejected(error) => assert(error == "rejected"), _ => assert(false) }
     assert(when (state) { state.n }! == 2)
+    let _ = accept(state)
+    assert(when (state) { state.n }! == 3)
     match forward(failed()) { Failed(Closed) => {}, _ => assert(false) }
     let access: domain.Outcome<String, String> = domain.Outcome.Failed(domain.DomainAccessError.OutboxFull(7))
     match forward(access) { Failed(OutboxFull(id)) => assert(id == 7), _ => assert(false) }
