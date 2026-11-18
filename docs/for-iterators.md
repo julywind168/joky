@@ -739,8 +739,8 @@ map 的输入可以是共享引用或前级转换结果，输出通过既有 pla
 不把 Copy 约束当作无引用存储资格。回调只接受同步 noescape 函数指针。
 这一步不开放混合拥有/借用聚合，也不新增通用扩展方法或 trait 泛型方法。
 
-验证：`cargo test --lib shared_pipeline` 两项通过；
-`cargo test --test cli shared_pipeline_executes_in_standalone_aot_without_prelude` 通过。
+验证记录中 `cargo test --lib shared_pipeline` 两项通过。共享流水线的独立 AOT 成功与失败路径现分别由 CLI 用例
+`borrowed_pipelines_execute_in_standalone_aot_without_prelude` 和 `shared_pipeline_callback_failures_stop_standalone_aot` 覆盖。
 覆盖惰性顺序、编号、复制状态、Copy 记录与 Unit 结果、map 后筛选、zip、take(0)、
 空输入、提前返回、失败清理，以及非法输出、捕获、逃逸、存储与源失效的拒绝。
 

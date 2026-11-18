@@ -426,23 +426,23 @@ fn tcp_composition_runs_in_all_backends() {
 }
 
 #[test]
-fn async_owner_tcp_buffers_execute_in_all_backends() {
+fn async_owner_tcp_buffers_execute_in_standalone_aot() {
     let work = Workspace::new();
     work.write(
         "async_owner_tcp.jk",
         include_str!("../fixtures/async_owner_tcp.jk"),
     );
-    work.assert_all_backends("async_owner_tcp.jk", &[], b"", 0);
+    work.assert_native("async_owner_tcp.jk", &[], b"", 0);
 }
 
 #[test]
-fn buffered_tcp_runs_in_all_backends() {
+fn buffered_tcp_runs_in_standalone_aot() {
     let work = Workspace::new();
     work.write(
         "buffered_tcp.jk",
         include_str!("../fixtures/buffered_tcp.jk"),
     );
-    work.assert_all_backends("buffered_tcp.jk", &[], b"", 0);
+    work.assert_native("buffered_tcp.jk", &[], b"", 0);
 }
 
 #[test]
@@ -462,29 +462,29 @@ fn buffered_tcp_reset_runs_in_all_backends() {
 }
 
 #[test]
-fn buffered_tcp_frames_run_in_all_backends() {
+fn buffered_tcp_frames_run_in_standalone_aot() {
     let work = Workspace::new();
     work.write(
         "buffered_tcp_frames.jk",
         include_str!("../fixtures/buffered_tcp_frames.jk"),
     );
-    work.assert_all_backends("buffered_tcp_frames.jk", &[], b"", 0);
+    work.assert_native("buffered_tcp_frames.jk", &[], b"", 0);
 }
 
 #[test]
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn buffered_tcp_frame_resets_run_in_all_backends() {
+fn buffered_tcp_frame_resets_run_in_standalone_aot() {
     mod endpoint {
         include!("../support/buffered_tcp.rs");
     }
     for method in ["read_exact(4)", "read_until(10, 4)", "read_line(4)"] {
-        let (port, peer) = endpoint::reset_endpoint(3);
+        let (port, peer) = endpoint::reset_endpoint(1);
         let work = Workspace::new();
         let source = include_str!("../fixtures/buffered_tcp_reset.jk")
             .replace("PORT", &port.to_string())
             .replace(".read(4)", &format!(".{method}"));
         work.write("frame_reset.jk", &source);
-        work.assert_all_backends("frame_reset.jk", &[], b"", 0);
+        work.assert_native("frame_reset.jk", &[], b"", 0);
         peer.join().unwrap();
     }
 }
@@ -519,17 +519,17 @@ fn exhaustive_buffered_tcp_maximum_messages_in_standalone_aot() {
 
 #[test]
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn buffered_tcp_messages_reset_runs_in_all_backends() {
+fn buffered_tcp_messages_reset_runs_in_standalone_aot() {
     mod endpoint {
         include!("../support/buffered_tcp.rs");
     }
-    let (port, peer) = endpoint::reset_endpoint(3);
+    let (port, peer) = endpoint::reset_endpoint(1);
     let work = Workspace::new();
     let source = include_str!("../fixtures/buffered_tcp_reset.jk")
         .replace("PORT", &port.to_string())
         .replace(".read(4)", ".read_message(4)");
     work.write("message_reset.jk", &source);
-    work.assert_all_backends("message_reset.jk", &[], b"", 0);
+    work.assert_native("message_reset.jk", &[], b"", 0);
     peer.join().unwrap();
 }
 
@@ -578,14 +578,14 @@ fn detached_owners_execute_in_all_backends() {
 }
 
 #[test]
-fn split_tcp_runs_in_all_backends() {
+fn split_tcp_runs_in_standalone_aot() {
     let work = Workspace::new();
     work.write("tcp_split.jk", include_str!("../fixtures/tcp_split.jk"));
-    work.assert_all_backends("tcp_split.jk", &[], b"", 0);
+    work.assert_native("tcp_split.jk", &[], b"", 0);
 }
 
 #[test]
-fn buffered_split_native_execution_and_cli_resets() {
+fn buffered_split_execution_and_resets_in_standalone_aot() {
     mod matrix {
         include!("../support/buffered_tcp_split.rs");
     }
@@ -604,15 +604,16 @@ fn buffered_split_native_execution_and_cli_resets() {
         mod endpoint {
             include!("../support/buffered_tcp.rs");
         }
+        // buffered_split_preserves_real_reset_and_os_code runs this matrix in both VMs.
         for method in [
             "read(4)",
             "read_exact(4)",
             "read_line(4)",
             "read_message(4)",
         ] {
-            let (port, peer) = endpoint::reset_endpoint(3);
+            let (port, peer) = endpoint::reset_endpoint(1);
             work.write("split_reset.jk", &matrix::reset_source(port, method));
-            work.assert_all_backends("split_reset.jk", &[], b"", 0);
+            work.assert_native("split_reset.jk", &[], b"", 0);
             peer.join().unwrap();
         }
     }

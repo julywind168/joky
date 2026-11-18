@@ -2382,35 +2382,27 @@ fn main() @suspends {
 }
 
 #[test]
-fn mutable_parameters_run_in_standalone_aot() {
-    let work = Workspace::new();
-    work.write(
-        "mutable.jk",
-        include_str!("../fixtures/mutable_parameters.jk"),
-    );
-    work.assert_native("mutable.jk", &[], b"", 0);
-}
-
-#[test]
 #[cfg(unix)]
-fn contextual_calls_execute_in_standalone_aot() {
+fn call_arguments_and_receivers_execute_in_standalone_aot() {
     let work = Workspace::new();
-    work.write(
-        "context.jk",
-        include_str!("../fixtures/contextual_calls.jk"),
+    work.write_fixture_batch(
+        "calls.jk",
+        &[
+            (
+                "mutable_parameters.jk",
+                include_str!("../fixtures/mutable_parameters.jk"),
+            ),
+            (
+                "contextual_calls.jk",
+                include_str!("../fixtures/contextual_calls.jk"),
+            ),
+            (
+                "receiver_reservations.jk",
+                include_str!("../fixtures/receiver_reservations.jk"),
+            ),
+        ],
     );
-    work.assert_native("context.jk", &[], b"", 0);
-}
-
-#[test]
-#[cfg(unix)]
-fn receiver_reservations_execute_in_standalone_aot() {
-    let work = Workspace::new();
-    work.write(
-        "receivers.jk",
-        include_str!("../fixtures/receiver_reservations.jk"),
-    );
-    work.assert_native("receivers.jk", &[], b"", 0);
+    work.assert_native("calls.jk", &[], b"", 0);
 }
 
 #[test]
@@ -2479,79 +2471,97 @@ fn shared_combinators_execute_in_standalone_aot() {
     );
 }
 
-#[test]
 #[cfg(unix)]
-fn shared_pipeline_executes_in_standalone_aot_without_prelude() {
-    let work = Workspace::new();
-    let source = include_str!("../fixtures/shared_pipeline.jk").replace(
+const SHARED_PIPELINE: &str = include_str!("../fixtures/shared_pipeline.jk");
+#[cfg(unix)]
+const EXCLUSIVE_PIPELINE: &str = include_str!("../fixtures/exclusive_pipeline.jk");
+#[cfg(unix)]
+const CAPTURED_PIPELINE: &str = include_str!("../fixtures/captured_pipeline.jk");
+
+#[cfg(unix)]
+fn standalone_pipeline(fixture: &str) -> String {
+    fixture.replace(
         "extern fn record(value: Int32) -> Int32",
         "fn record(value: Int32) -> Int32 { value }",
-    );
-    work.write("pipeline.jk", &source);
-    work.assert_native("pipeline.jk", &["--no-prelude"], b"", 0);
-
-    let failure =
-        source.replace("fn main()", "fn run_pipeline()") + "\nfn main() { fail_collect() }";
-    work.write("pipeline_failure.jk", &failure);
-    success(&work.cli(&["build", "--no-prelude", "pipeline_failure.jk"]));
-    let output = Command::new(work.path().join("pipeline_failure"))
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("pipeline collect callback failed"));
+    )
 }
 
 #[test]
 #[cfg(unix)]
-fn exclusive_pipeline_executes_in_standalone_aot_without_prelude() {
+fn borrowed_pipelines_execute_in_standalone_aot_without_prelude() {
     let work = Workspace::new();
-    work.write(
-        "pipeline.jk",
-        &include_str!("../fixtures/exclusive_pipeline.jk").replace(
-            "extern fn record(value: Int32) -> Int32",
-            "fn record(value: Int32) -> Int32 { value }",
-        ),
-    );
-    work.assert_native("pipeline.jk", &["--no-prelude"], b"", 0);
-}
-
-#[test]
-#[cfg(unix)]
-fn captured_pipeline_executes_in_standalone_aot_without_prelude() {
-    let work = Workspace::new();
-    work.write(
-        "captured.jk",
-        &include_str!("../fixtures/captured_pipeline.jk").replace(
-            "extern fn record(value: Int32) -> Int32",
-            "fn record(value: Int32) -> Int32 { value }",
-        ),
-    );
-    work.assert_native("captured.jk", &["--no-prelude"], b"", 0);
-}
-
-#[test]
-#[cfg(unix)]
-fn borrowed_pipeline_callback_failures_stop_standalone_aot() {
-    let work = Workspace::new();
-    for fixture in [
-        include_str!("../fixtures/shared_pipeline.jk"),
-        include_str!("../fixtures/exclusive_pipeline.jk"),
-        include_str!("../fixtures/captured_pipeline.jk"),
+    for (file, fixture) in [
+        ("shared_pipeline.jk", SHARED_PIPELINE),
+        ("exclusive_pipeline.jk", EXCLUSIVE_PIPELINE),
+        ("captured_pipeline.jk", CAPTURED_PIPELINE),
     ] {
-        let source = fixture
-            .replace(
-                "extern fn record(value: Int32) -> Int32",
-                "fn record(value: Int32) -> Int32 { value }",
-            )
-            .replace("fn main()", "fn fixture_main()");
-        work.write("failure.jk", &format!("{source}\nfn main() {{ failed() }}"));
-        success(&work.cli(&["build", "--no-prelude", "failure.jk"]));
-        let output = Command::new(work.path().join("failure")).output().unwrap();
-        assert_eq!(output.status.code(), Some(1));
-        assert!(output.stdout.is_empty());
-        assert!(String::from_utf8_lossy(&output.stderr).contains("failed"));
+        work.write(
+            file,
+            &standalone_pipeline(fixture).replacen("fn main()", "pub fn run_fixture()", 1),
+        );
     }
+    work.write(
+        "pipelines.jk",
+        r#"
+import shared_pipeline
+import exclusive_pipeline
+import captured_pipeline
+fn main() {
+    shared_pipeline.run_fixture()
+    exclusive_pipeline.run_fixture()
+    captured_pipeline.run_fixture()
+}
+"#,
+    );
+    work.assert_native("pipelines.jk", &["--no-prelude"], b"", 0);
+}
+
+#[cfg(unix)]
+fn assert_pipeline_failure(work: &Workspace, fixture: &str, entry: &str, message: &str) {
+    let source = standalone_pipeline(fixture).replacen("fn main()", "fn fixture_main()", 1);
+    work.write(
+        "failure.jk",
+        &format!("{source}\nfn main() {{ {entry}() }}"),
+    );
+    success(&work.cli(&["build", "--no-prelude", "failure.jk"]));
+    let output = Command::new(work.path().join("failure")).output().unwrap();
+    assert_eq!(output.status.code(), Some(1), "{message}: {output:?}");
+    assert!(output.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains(message),
+        "{message}: {output:?}"
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn shared_pipeline_callback_failures_stop_standalone_aot() {
+    let work = Workspace::new();
+    assert_pipeline_failure(&work, SHARED_PIPELINE, "failed", "pipeline callback failed");
+    assert_pipeline_failure(
+        &work,
+        SHARED_PIPELINE,
+        "fail_collect",
+        "pipeline collect callback failed",
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn exclusive_and_captured_pipeline_callback_failures_stop_standalone_aot() {
+    let work = Workspace::new();
+    assert_pipeline_failure(
+        &work,
+        EXCLUSIVE_PIPELINE,
+        "failed",
+        "exclusive predicate failed",
+    );
+    assert_pipeline_failure(
+        &work,
+        CAPTURED_PIPELINE,
+        "failed",
+        "captured callback failed",
+    );
 }
 
 #[test]

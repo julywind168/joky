@@ -96,24 +96,27 @@ fn state_domains_scalar_bits_and_unit_inputs_run_in_all_backends() {
 
 #[test]
 #[cfg(unix)]
-fn state_domains_snapshot_acceptance_runs_in_standalone_aot() {
+fn state_domains_snapshot_acceptance_and_versions_run_in_standalone_aot() {
     let work = Workspace::new();
-    work.write(
-        "acceptance.jk",
-        include_str!("../fixtures/state_domain_acceptance.jk"),
-    );
-    work.assert_native("acceptance.jk", &[], b"SC1 acceptance ok\n", 0);
-}
-
-#[test]
-#[cfg(unix)]
-fn state_domains_versioned_snapshots_run_in_standalone_aot() {
-    let work = Workspace::new();
-    work.write(
+    work.write_fixture_batch(
         "snapshots.jk",
-        include_str!("../fixtures/state_domain_snapshots.jk"),
+        &[
+            (
+                "acceptance.jk",
+                include_str!("../fixtures/state_domain_acceptance.jk"),
+            ),
+            (
+                "versions.jk",
+                include_str!("../fixtures/state_domain_snapshots.jk"),
+            ),
+        ],
     );
-    work.assert_native("snapshots.jk", &[], b"snapshot domains ok\n", 0);
+    work.assert_native(
+        "snapshots.jk",
+        &[],
+        b"SC1 acceptance ok\nsnapshot domains ok\n",
+        0,
+    );
 }
 
 #[test]
@@ -249,60 +252,55 @@ fn state_domains_deadlines_run_in_standalone_aot() {
 #[cfg(unix)]
 fn state_domains_commit_acceptance_and_scalar_arrays_run_in_all_backends() {
     let work = Workspace::new();
-    for (source, expected) in [
-        (
-            include_str!("../fixtures/state_domain_sc2_acceptance.jk"),
-            b"SC2 acceptance ok\n".as_slice(),
-        ),
-        (
-            include_str!("../fixtures/state_domain_sc2_arrays.jk"),
-            b"SC2 scalar Arrays ok\n".as_slice(),
-        ),
-    ] {
-        work.write("acceptance.jk", source);
-        work.assert_all_backends("acceptance.jk", &[], expected, 0);
-    }
-}
-
-#[test]
-#[cfg(unix)]
-fn state_domains_pairs_run_in_standalone_aot() {
-    let work = Workspace::new();
-    work.write(
-        "pairs.jk",
-        include_str!("../fixtures/state_domain_pairs.jk"),
+    work.write_fixture_batch(
+        "commit_acceptance.jk",
+        &[
+            (
+                "acceptance.jk",
+                include_str!("../fixtures/state_domain_sc2_acceptance.jk"),
+            ),
+            (
+                "arrays.jk",
+                include_str!("../fixtures/state_domain_sc2_arrays.jk"),
+            ),
+        ],
     );
-    work.assert_native("pairs.jk", &[], b"domain pairs ok\n", 0);
-}
-
-#[test]
-#[cfg(unix)]
-fn state_domains_joint_snapshots_run_in_standalone_aot() {
-    let work = Workspace::new();
-    work.write(
-        "joint.jk",
-        include_str!("../fixtures/state_domain_joint_snapshots.jk"),
+    work.assert_all_backends(
+        "commit_acceptance.jk",
+        &[],
+        b"SC2 acceptance ok\nSC2 scalar Arrays ok\n",
+        0,
     );
-    work.assert_native("joint.jk", &[], b"joint snapshots ok\n", 0);
 }
 
 #[test]
 #[cfg(unix)]
-fn state_domains_pair_commits_run_in_standalone_aot() {
+fn state_domains_multi_domain_snapshots_and_commits_run_in_standalone_aot() {
     let work = Workspace::new();
-    work.write(
-        "pair_commits.jk",
-        include_str!("../fixtures/state_domain_pair_commits.jk"),
+    work.write_fixture_batch(
+        "transactions.jk",
+        &[
+            (
+                "pairs.jk",
+                include_str!("../fixtures/state_domain_pairs.jk"),
+            ),
+            (
+                "joint.jk",
+                include_str!("../fixtures/state_domain_joint_snapshots.jk"),
+            ),
+            (
+                "pair_commits.jk",
+                include_str!("../fixtures/state_domain_pair_commits.jk"),
+            ),
+            ("many.jk", include_str!("../fixtures/state_domain_many.jk")),
+        ],
     );
-    work.assert_native("pair_commits.jk", &[], b"pair commits ok\n", 0);
-}
-
-#[test]
-#[cfg(unix)]
-fn state_domains_many_transfer_and_readonly_fourth_conflict_run_in_standalone_aot() {
-    let work = Workspace::new();
-    work.write("many.jk", include_str!("../fixtures/state_domain_many.jk"));
-    work.assert_native("many.jk", &[], b"multi-domain transfer ok\n", 0);
+    work.assert_native(
+        "transactions.jk",
+        &[],
+        b"domain pairs ok\njoint snapshots ok\npair commits ok\nmulti-domain transfer ok\n",
+        0,
+    );
 }
 
 #[test]

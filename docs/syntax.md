@@ -1464,7 +1464,7 @@ E1 完成（2026-10-31）：Slice 的八个方法复用模块函数；只有标�
 E2 完成（2026-10-31）：泛型返回值先接收明确的期望类型，再沿用有界的实参推导与
 约束校验；普通调用、方法调用及嵌套调用保持同一规则，不从后续语句反推。
 `cargo test --lib -- contextual_calls generic_inference_ generic_methods_preserve_both_parameter_scopes generic_impls_preserve_self_and_inference`
-通过 7 项；`cargo test --test cli contextual_calls_execute_in_standalone_aot` 通过。
+通过 7 项。独立 AOT 回归现由 CLI 用例 `call_arguments_and_receivers_execute_in_standalone_aot` 覆盖。
 新增共享 fixture 覆盖构造、别名、泛型方法、参数/返回位置、闭包上下文及挂起后不重放；
 拒绝用例覆盖无信息、矛盾约束和 Copy 限制。未运行全量检查。
 
