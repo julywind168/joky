@@ -679,8 +679,8 @@ fn explain_parallel_resolves_projects_and_reports_rejection_and_source_errors() 
     assert!(output.stdout.is_empty());
     work.write("main.jk", "fn main() { }");
     let output = work.cli(&["explain-parallel", "joky.toml"]);
-    assert_eq!(output.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&output.stdout).contains("@suspends"));
+    success(&output);
+    assert!(String::from_utf8_lossy(&output.stdout).contains("entry: eligible"));
     work.write("main.jk", "fn main() @suspends { missing() }");
     failure(&work.cli(&["explain-parallel", "."]), "missing");
     failure(

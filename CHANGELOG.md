@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- `--parallel` 支持普通同步 `main`。结构化子任务可跨 worker 借用 `&shutdown.Controller`，共享停机原因与唤醒通知。
+
 - `run --parallel` 和 `build --parallel` 生成的程序默认按启动时可用的 CPU 并行度创建 task worker，
   上限 256，无法查询时使用 1 个。需要沿用单 worker 调度时，显式传入 `--task-workers 1`。
 

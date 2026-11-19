@@ -10,6 +10,55 @@ pub(crate) mod packet;
 pub mod report;
 pub(crate) mod scoped;
 
+// A leading digit keeps this CLI-only name outside the source identifier space.
+// The standalone driver adds its C-safe user symbol prefix.
+const SYNC_MAIN_TASK: &str = "0_parallel_main";
+
+impl crate::parser::ast::Module {
+    /// Select the worker entry after CLI validation of main's signature.
+    #[doc(hidden)]
+    pub fn prepare_parallel_main(&mut self) -> &'static str {
+        use crate::parser::ast::{Expr, FnDef, FunctionKind, Item};
+        if self
+            .items
+            .iter()
+            .any(|item| matches!(item, Item::FnDef(f) if f.name == SYNC_MAIN_TASK))
+        {
+            return SYNC_MAIN_TASK;
+        }
+        let Some(main) = self.items.iter().find_map(|item| match item {
+            Item::FnDef(f) if f.name == "main" && !f.suspends => Some(f),
+            _ => None,
+        }) else {
+            return "main";
+        };
+        let span = main.span;
+        self.items.push(Item::FnDef(FnDef {
+            name: SYNC_MAIN_TASK.into(),
+            kind: FunctionKind::Ordinary,
+            ret_ty: main.ret_ty.clone(),
+            params: vec![],
+            type_params: vec![],
+            suspends: true,
+            public: false,
+            every: None,
+            noescape: None,
+            buffer_intrinsic: None,
+            compiler_intrinsic: None,
+            buffer_element: None,
+            scope: main.scope.clone(),
+            span,
+            body: Expr::Call {
+                callee: "main".into(),
+                args: vec![],
+                type_args: vec![],
+                span,
+            },
+        }));
+        SYNC_MAIN_TASK
+    }
+}
+
 fn display_name(name: &str) -> String {
     if name.starts_with("__joky_task_") {
         "<branch body>".into()
@@ -170,6 +219,10 @@ impl Effects {
         })
     }
     pub(crate) fn require(&self, entry: &str) -> Result<(), Error> {
+        // Report the original call chain before checking the generated worker adapter.
+        if entry == SYNC_MAIN_TASK {
+            self.require("main")?;
+        }
         if let Some(error) = self.rejected.get(entry) {
             return Err(error.clone());
         }

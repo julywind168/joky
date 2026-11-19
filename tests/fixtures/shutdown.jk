@@ -80,11 +80,11 @@ fn shutdown_parallel_transfer() @suspends -> Int32 {
 fn branch_timeout() @suspends -> Int32 { task.sleep(1s); 0 }
 fn shutdown_branch_wakes_parent() @suspends -> Int32 {
     let stop = shutdown.create()
-    let copy = stop.share()
+    let view = &stop
     scope {
-        branch { copy.request(); }
+        branch { let _ = join { trigger(view), observe(view) } }
         let value = race { observe(&stop), branch_timeout() }
-        assert(value == 21, "owned controller branch must run while parent is waiting")
+        assert(value == 21, "borrowed controller branch must run while parent is waiting")
     }
     42
 }

@@ -132,7 +132,7 @@ fn shutdown_deadline_starts_after_notification_on_the_executor_clock() {
 }
 
 #[test]
-fn shutdown_parallel_owned_controllers_broadcast_and_cancel_waiters() {
+fn shutdown_parallel_controllers_broadcast_and_cancel_waiters() {
     for mode in [VmMode::Jit, VmMode::Interpreter] {
         let vm = parity_vm_with_prelude(SOURCE, mode, false);
         for entry in [
@@ -141,8 +141,9 @@ fn shutdown_parallel_owned_controllers_broadcast_and_cancel_waiters() {
             "shutdown_parallel_transfer",
             "shutdown_branch_wakes_parent",
         ] {
+            let budget = crate::runtime::parallel::TaskBudget::new(32 << 20);
             let prepared = vm
-                .prepare_parallel_task(entry, vec![], vec![])
+                .prepare_parallel_task(entry, vec![], vec![budget.clone()])
                 .unwrap_or_else(|e| panic!("{mode:?} {entry}: {e}"));
             let mut pool = crate::runtime::parallel::ParallelExecutor::new(3, 8).unwrap();
             let task = prepared.submit(&pool).unwrap();
@@ -151,8 +152,30 @@ fn shutdown_parallel_owned_controllers_broadcast_and_cancel_waiters() {
                 task.take_result().unwrap().value(),
                 &crate::vm::TaskValue::Scalar(crate::vm::InstanceValue::Int32(42))
             );
+            if entry == "shutdown_broadcast" || entry == "shutdown_branch_wakes_parent" {
+                let observations = crate::runtime::parallel::scoped::observations(task.identity());
+                let sender = observations
+                    .iter()
+                    .find(|o| o.source)
+                    .expect("controller loan");
+                assert!(
+                    observations
+                        .iter()
+                        .any(|o| !o.source && o.thread != sender.thread),
+                    "{mode:?} {entry}: no controller installed on another worker"
+                );
+            }
+            if entry == "shutdown_branch_wakes_parent" {
+                let tree = crate::runtime::parallel::scoped::tree_observations(task.identity());
+                assert!(
+                    tree.iter()
+                        .any(|o| !o.source && o.parent != task.identity()),
+                    "nested controller reborrow stayed local"
+                );
+            }
             drop(task);
             pool.wait_closed();
+            assert_eq!(budget.used(), 0);
         }
     }
 }

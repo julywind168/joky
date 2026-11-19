@@ -305,7 +305,8 @@ impl Element {
                 match &f.kind {
                     Kind::Bytes(_) => {}
                     Kind::SharedVm => {
-                        if !Shape::vm().eligible(source.cast::<u64>().read()) {
+                        if !Shape::resource(ResourceKind::Vm).eligible(source.cast::<u64>().read())
+                        {
                             return false;
                         }
                     }
@@ -387,8 +388,7 @@ impl Element {
                     let shape = Shape {
                         element: element.layout,
                         plain: false,
-                        shared_vm: false,
-                        exclusive_queue: false,
+                        resource: None,
                         graph: Some(element.clone()),
                     };
                     let range = Range::capture(
@@ -401,7 +401,11 @@ impl Element {
                 Kind::SharedVm => {
                     snapshot.children.push((
                         offset,
-                        Range::capture(&Shape::vm(), source.cast::<u64>().read(), scope.clone())?,
+                        Range::capture(
+                            &Shape::resource(ResourceKind::Vm),
+                            source.cast::<u64>().read(),
+                            scope.clone(),
+                        )?,
                     ));
                 }
                 Kind::Enum(_, variants) => {

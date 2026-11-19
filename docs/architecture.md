@@ -650,7 +650,9 @@ Storage 的借用 intrinsic 设置标记，重借用、投影和 CFG 合流保�
 `joky/shutdown` 使用受检内置 CPS 操作，JIT/AOT 与解释器共用 runtime/shutdown。
 Controller 资源持有 Rust Arc 状态，share 创建独立拥有控制块；共享借用仅在调用线程读取控制块，
 不把 Joky 地址交给外部线程。受检调用支持 Scoped Parallel 证据；Controller 独立拥有句柄可 Transfer，
-Signals 与普通借用保持 worker-local。资源转移同时检查私有释放回调、Controller 布局与共享预算收费，
+同树结构化分支可借用 Controller。发送 worker 校验来源属于当前任务或已安装的借用，然后复制通知状态的 Arc。
+接收 worker 为借用安装自己的资源头并计费，清理时释放。Signals 及信号订阅归原任务所有。
+资源转移同时检查私有释放回调、Controller 布局与共享预算收费，
 不授予 Share。Local 使用 ExternalCharge，Parallel 使用可转移 Lease；等待分别保存 TaskWaker/IoWaker。
 每个等待调用持有独立编号和预算收费，登记/检查状态在同一锁下完成以避免丢失唤醒；
 request 在同一锁下发布首次原因并取走所有唤醒令牌，解锁后唤醒。stop 在完成、失败和取消时注销自身，
@@ -842,6 +844,7 @@ ParallelExecution 内层 Job 都保留到池完成子树排空；只保留最外
 
 `ExecutionMode` 缺省 Local；CLI `--parallel`／`--task-workers N` 显式选择 Parallel，
 完整调用图与任务包资格在构建或准备阶段检查，与实际 worker 数量无关。
+CLI 为同步 `main` 生成无参数的 CPS 入口，在 worker 上按同步调用约定调用原函数。
 CLI 生成的 AOT 启动层解析参数／环境后填写 `JokyExecutionConfigV1`；运行库及嵌入入口不读取环境变量。
 `ParallelEntry::standalone_main_v1` 保留原固定配置行为，`standalone_driver_v1` 提供调用者包装的受检入口。
 未指定数量的 `--parallel` 在运行进程中查询可用 CPU 并行度，CLI 与原生启动包装共用该查询。

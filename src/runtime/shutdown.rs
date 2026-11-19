@@ -211,20 +211,22 @@ unsafe extern "C" fn release(token: *mut c_void) {
     drop(Box::from_raw(token.cast::<Owner>()));
 }
 fn owner(arena: &mut Arena, value: Value, charge: Charge) -> Result<u64, Error> {
+    Ok(Buffer::external(arena, resource(value, charge)?)?.as_ptr() as u64)
+}
+fn resource(value: Value, charge: Charge) -> Result<OwnedResource, Error> {
     let token = Box::into_raw(Box::new(Owner {
         value,
         _charge: charge,
     }));
-    let resource = match OwnedResource::from_token(NonNull::new(token.cast()).unwrap(), release) {
-        Ok(resource) => resource,
+    match OwnedResource::from_token(NonNull::new(token.cast()).unwrap(), release) {
+        Ok(resource) => Ok(resource),
         Err(error) => {
             unsafe {
                 release(token.cast());
             }
-            return Err(error);
+            Err(error)
         }
-    };
-    Ok(Buffer::external(arena, resource)?.as_ptr() as usize as u64)
+    }
 }
 // Each retaining owner/request conservatively accounts for the shared state.
 fn state_bytes() -> usize {
@@ -237,6 +239,26 @@ unsafe fn controller(bits: u64) -> Result<Shutdown, Error> {
     match &(*token.cast::<Owner>()).value {
         Value::Controller(value) => Ok(value.clone()),
         _ => Err(failure("Expected a shutdown controller")),
+    }
+}
+impl Shutdown {
+    /// Capture only the notification state from a current-task owner or scoped view.
+    pub(crate) unsafe fn capture(bits: u64) -> Result<Self, Error> {
+        let buffer = (bits as *const Buffer)
+            .as_ref()
+            .ok_or_else(|| failure("Null shutdown owner"))?;
+        if !buffer.scoped_resource() {
+            return Err(failure("Shutdown controller belongs to another task"));
+        }
+        controller(bits)
+    }
+
+    pub(crate) fn install(self, arena: &mut Arena) -> Result<OwnedResource, Error> {
+        let charge = Charge::new(
+            arena,
+            state_bytes() + std::mem::size_of::<Owner>() + OwnedResource::event_bytes(),
+        )?;
+        resource(Value::Controller(self), charge)
     }
 }
 struct Waiter {

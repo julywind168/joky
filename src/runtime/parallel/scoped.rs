@@ -11,12 +11,25 @@ use crate::{
 use std::{alloc::Layout, ptr::NonNull, rc::Rc, sync::Arc};
 mod graph;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u64)]
+enum ResourceKind {
+    Vm = 103,
+    ExclusiveQueue = 104,
+    Shutdown = 105,
+}
+
+enum ResourceLoan {
+    Vm(super::control::SharedVm),
+    ExclusiveQueue(super::control::ExclusiveQueue),
+    Shutdown(crate::runtime::shutdown::Shutdown),
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Shape {
     element: Layout,
     plain: bool,
-    shared_vm: bool,
-    exclusive_queue: bool,
+    resource: Option<ResourceKind>,
     graph: Option<Arc<graph::Element>>,
 }
 impl Shape {
@@ -35,7 +48,17 @@ impl Shape {
                 target => target,
             };
             return matches!(target, Type::Resource(name) if name.as_ref() == "outbox.QueueOwner")
-                .then(Self::queue);
+                .then(|| Self::resource(ResourceKind::ExclusiveQueue));
+        }
+        let controller = match &reference.target {
+            Type::Record(r) if r.name == "joky/shutdown.Controller" && r.fields.len() == 1 => {
+                &r.fields[0].ty
+            }
+            target => target,
+        };
+        if matches!(controller, Type::Resource(name) if name.as_ref() == "shutdown.ControllerOwner")
+        {
+            return Some(Self::resource(ResourceKind::Shutdown));
         }
         let mut target = &reference.target;
         if target.is_owner() && !target.is_inline_owner() {
@@ -71,7 +94,7 @@ impl Shape {
         let layout = element.storage_layout().ok()?;
         let mut shape = Self::checked(layout.size, layout.align).ok()?;
         if matches!(target, Type::Resource(name) if name.as_ref() == "vm.Owner") {
-            return Some(Self::vm());
+            return Some(Self::resource(ResourceKind::Vm));
         }
         shape.plain = !matches!(
             target,
@@ -99,32 +122,21 @@ impl Shape {
         Ok(Self {
             element: Layout::from_size_align(size, align).map_err(|_| invalid())?,
             plain: false,
-            shared_vm: false,
-            exclusive_queue: false,
+            resource: None,
             graph: None,
         })
     }
-    fn vm() -> Self {
+    fn resource(kind: ResourceKind) -> Self {
         Self {
             element: Layout::new::<u64>(),
             plain: false,
-            shared_vm: true,
-            exclusive_queue: false,
+            resource: Some(kind),
             graph: None,
         }
     }
-    fn queue() -> Self {
-        Self {
-            exclusive_queue: true,
-            shared_vm: false,
-            ..Self::vm()
-        }
-    }
     pub(crate) fn encode(&self, words: &mut Vec<u64>) {
-        if self.exclusive_queue {
-            words.push(104);
-        } else if self.shared_vm {
-            words.push(103);
+        if let Some(kind) = self.resource {
+            words.push(kind as u64);
         } else if let Some(graph) = &self.graph {
             words.push(if self.plain { 102 } else { 101 });
             graph.encode(words);
@@ -137,11 +149,14 @@ impl Shape {
         }
     }
     pub(crate) fn decode(words: &[u64]) -> Result<Self, Error> {
-        if words == [104] {
-            return Ok(Self::queue());
-        }
-        if words == [103] {
-            return Ok(Self::vm());
+        if let [tag] = words {
+            let kind = match tag {
+                103 => ResourceKind::Vm,
+                104 => ResourceKind::ExclusiveQueue,
+                105 => ResourceKind::Shutdown,
+                _ => return Err(invalid()),
+            };
+            return Ok(Self::resource(kind));
         }
         if let [kind @ (101 | 102), rest @ ..] = words {
             let mut rest = rest;
@@ -152,8 +167,7 @@ impl Shape {
             return Ok(Self {
                 element: graph.layout,
                 plain: *kind == 102,
-                shared_vm: false,
-                exclusive_queue: false,
+                resource: None,
                 graph: Some(Arc::new(graph)),
             });
         }
@@ -186,13 +200,17 @@ impl Shape {
         })
     }
     unsafe fn source(&self, word: u64) -> Option<Source> {
-        if self.shared_vm || self.exclusive_queue {
-            if self.exclusive_queue {
-                if !super::control::ExclusiveQueue::eligible(word) {
-                    return None;
+        if let Some(kind) = self.resource {
+            match kind {
+                ResourceKind::ExclusiveQueue => {
+                    super::control::ExclusiveQueue::eligible(word).then_some(())?
                 }
-            } else {
-                super::control::SharedVm::capture(word).ok()?;
+                ResourceKind::Vm => {
+                    super::control::SharedVm::capture(word).ok()?;
+                }
+                ResourceKind::Shutdown => {
+                    crate::runtime::shutdown::Shutdown::capture(word).ok()?;
+                }
             }
             // The transport holds the proxy identity, never a foreign header.
             Some(Source {
@@ -304,8 +322,7 @@ struct Range {
     _charge: Option<Lease>,
     plain: bool,
     snapshot: Option<graph::Snapshot>,
-    shared_vm: Option<super::control::SharedVm>,
-    exclusive_queue: Option<super::control::ExclusiveQueue>,
+    resource: Option<ResourceLoan>,
 }
 // SAFETY: capture requires compiler-certified storage owned by this parent task
 // or received under a bounded loan. Owning lanes are traversed only on the sender,
@@ -315,8 +332,8 @@ struct Range {
 // cancellation drains this subtree before dropping its frames.
 // The static group and worker-root failure barrier retain the source owner until
 // every reader is cleaned. Exclusive Mailbox inputs carry a control proxy and
-// a unique return guard instead of a source address. Only payload bytes or
-// checked proxy identities cross; Buffer/Rc/frame metadata do
+// a unique return guard instead of a source address. Controller loans retain only the thread-safe
+// notification state. Only checked payloads cross; Buffer/Rc/frame metadata do
 // not. Each installed node has separate worker-local provenance held by the Job.
 unsafe impl Send for Range {}
 
@@ -472,7 +489,10 @@ impl Range {
             std::mem::size_of::<Loan>()
                 + 2 * std::mem::size_of::<usize>()
                 + 4 * std::mem::size_of::<Rc<Loan>>()
-                + if shape.shared_vm || shape.exclusive_queue {
+                + if matches!(
+                    shape.resource,
+                    Some(ResourceKind::Vm | ResourceKind::ExclusiveQueue)
+                ) {
                     crate::runtime::resource::OwnedResource::event_bytes()
                         + std::mem::size_of::<usize>() // Box<Arc<Proxy>> token
                 } else {
@@ -495,15 +515,17 @@ impl Range {
             scope,
             _charge: charge,
             snapshot,
-            exclusive_queue: if shape.exclusive_queue {
-                Some(super::control::ExclusiveQueue::capture(word)?)
-            } else {
-                None
-            },
-            shared_vm: if shape.shared_vm {
-                Some(super::control::SharedVm::capture(word)?)
-            } else {
-                None
+            resource: match shape.resource {
+                Some(ResourceKind::Vm) => {
+                    Some(ResourceLoan::Vm(super::control::SharedVm::capture(word)?))
+                }
+                Some(ResourceKind::ExclusiveQueue) => Some(ResourceLoan::ExclusiveQueue(
+                    super::control::ExclusiveQueue::capture(word)?,
+                )),
+                Some(ResourceKind::Shutdown) => Some(ResourceLoan::Shutdown(
+                    crate::runtime::shutdown::Shutdown::capture(word)?,
+                )),
+                None => None,
             },
         })
     }
@@ -525,10 +547,11 @@ impl Range {
         // Parent scope fences also cover copied intermediate pointer tables.
         let original = self.data;
         self.data = data;
-        let resource = if let Some(queue) = self.exclusive_queue.take() {
-            Some(queue.install()?)
-        } else {
-            self.shared_vm.take().map(|vm| vm.install()).transpose()?
+        let resource = match self.resource.take() {
+            Some(ResourceLoan::Vm(vm)) => Some(vm.install()?),
+            Some(ResourceLoan::ExclusiveQueue(queue)) => Some(queue.install()?),
+            Some(ResourceLoan::Shutdown(controller)) => Some(controller.install(arena)?),
+            None => None,
         };
         loans.push(Rc::new(Loan {
             task: pool::identity().ok_or_else(invalid)?,
@@ -741,6 +764,7 @@ mod tests {
     fn scoped_borrow_shapes_keep_packets_mutation_and_nominal_capabilities_closed() {
         for target in [
             Type::Resource("vm.Owner".into()),
+            Type::Resource("shutdown.ControllerOwner".into()),
             Type::String,
             Type::BufferSlice(Arc::new(Type::Int32)),
             Type::BufferSlice(Arc::new(Type::Bool)),
@@ -757,6 +781,7 @@ mod tests {
             assert!(Shape::of(&Type::reference(target, true)).is_none());
         }
         for target in [
+            Type::Resource("shutdown.SignalsOwner".into()),
             Type::Resource("vm.MigrationOwner".into()),
             Type::Resource("tcp.Stream".into()),
             Type::Resource("outbox.QueueOwner".into()),
@@ -771,7 +796,10 @@ mod tests {
         let mut words = Vec::new();
         shape.encode(&mut words);
         assert_eq!(words, [104]);
-        assert!(Shape::decode(&words).unwrap().exclusive_queue);
+        assert_eq!(
+            Shape::decode(&words).unwrap().resource,
+            Some(ResourceKind::ExclusiveQueue)
+        );
         assert!(OwnedShape::of(&queue).is_err());
         for words in [
             vec![],

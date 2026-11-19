@@ -442,12 +442,24 @@ pub fn execute(args: impl Iterator<Item = OsString>) -> u8 {
             vm.set_strict_native_stack(strict_native_stack)?;
         }
         vm.set_prelude_enabled(prelude);
-        let ast = match &project {
+        let mut ast = match &project {
             Some(project) => project.resolve(vm.type_registry())?,
             None => vm.type_registry().resolve_file(path)?,
         };
         let result = (|| {
-            let entry = validate_program(&ast, vm.type_registry())?;
+            let mut entry = validate_program(&ast, vm.type_registry())?;
+            if matches!(
+                command,
+                Command::Run {
+                    mode: ExecutionMode::Parallel { .. },
+                    ..
+                } | Command::Build {
+                    mode: workers::StartupMode::Parallel { .. },
+                    ..
+                }
+            ) {
+                entry.parallel_root = ast.prepare_parallel_main();
+            }
             match command {
                 Command::Run {
                     mode, interpreter, ..
@@ -512,6 +524,7 @@ fn report(error: &Error) -> u8 {
 }
 
 struct EntryPoint {
+    parallel_root: &'static str,
     result_type: Type,
     suspends: bool,
 }
@@ -556,6 +569,7 @@ fn validate_module(
                         ));
                     }
                     main = Some(EntryPoint {
+                        parallel_root: "main",
                         result_type: function.ret_ty.clone(),
                         suspends: function.suspends,
                     });
@@ -590,7 +604,7 @@ fn run(
     vm.load_module(ast)?;
     progress.running();
     if let ExecutionMode::Parallel { workers } = mode {
-        let prepared = vm.prepare_parallel_task("main", vec![], vec![])?;
+        let prepared = vm.prepare_parallel_task(entry.parallel_root, vec![], vec![])?;
         let executor = joky::runtime::parallel::ParallelExecutor::new(workers, 4096)?;
         let task = prepared.submit(&executor)?;
         task.wait()?;

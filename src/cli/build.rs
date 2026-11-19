@@ -73,7 +73,7 @@ pub(super) fn build(
         StartupMode::Local => None,
         StartupMode::Parallel { .. } => Some(
             compiler
-                .parallel_entry("main")?
+                .parallel_entry(entry_point.parallel_root)?
                 .standalone_driver_v1(4096)?,
         ),
     };

@@ -150,8 +150,12 @@ pub fn explain_parallel(
         sources,
         entry_error: effects
             .require_packet(entry)
-            .and_then(|_| {
-                if plan.functions[entry].suspends {
+            .and_then(|signature| {
+                if plan.functions[entry].suspends
+                    || (entry == "main"
+                        && signature.params.is_empty()
+                        && matches!(signature.ret, Type::Unit | Type::Int32))
+                {
                     Ok(())
                 } else {
                     Err(Error::new_with_code(

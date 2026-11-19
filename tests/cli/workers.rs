@@ -2,6 +2,39 @@
 use super::*;
 
 #[test]
+fn parallel_sync_main_preserves_sync_calls_and_worker_qualification() {
+    let work = Workspace::new();
+    work.write(
+        "sync.jk",
+        "fn main() -> Int32 { 42 } fn call_main() -> Int32 { main() }",
+    );
+    work.assert_all_backends("sync.jk", &["--parallel", "--no-prelude"], b"", 42);
+    work.write("unit.jk", "fn main() { println(42) }");
+    work.assert_all_backends("unit.jk", &["--task-workers", "1"], b"42\n", 0);
+    work.write(
+        "local.jk",
+        "import joky/vm fn main() -> Int32 { vm.error_code() }",
+    );
+    for command in ["explain-parallel", "run", "build"] {
+        let mut args = vec![command, "local.jk"];
+        if command != "explain-parallel" {
+            args.push("--parallel");
+        }
+        let output = work.cli(&args);
+        assert_eq!(output.status.code(), Some(1));
+        let diagnostic = if command == "explain-parallel" {
+            &output.stdout
+        } else {
+            &output.stderr
+        };
+        assert!(
+            String::from_utf8_lossy(diagnostic).contains("ParallelSafe"),
+            "{output:?}"
+        );
+    }
+}
+
+#[test]
 fn startup_workers_run_build_and_nonexecution_policy() {
     let work = Workspace::new();
     work.write(

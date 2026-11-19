@@ -6226,7 +6226,8 @@ C 宿主须在读取结果前查询错误，并链接配套 runtime。这个保�
 及后代独立调度。受检的只读借用静态 join/race 可以跨 worker，具体边界见下文；
 其他合法的借用 join/race 整组留在当前 worker 顺序推进，拥有型动态分支仍可分配到其他 worker。
 CLI 的 run/build 使用 `--parallel` 或 `--task-workers N` 显式启用 Parallel；
-N=1 仍要求完整并行资格，不等同于 Local。入口须为无参数、返回 Unit 或 Int32 的 `@suspends main`。
+N=1 仍要求完整并行资格，不等同于 Local。入口可以是同步或 `@suspends` 的 `main`，参数为空，返回 Unit 或 Int32。
+同步入口在一个 worker 上执行，普通循环仍按源码顺序执行。调用图采用相同的 Parallel 资格检查。
 
 `run --parallel` 在启动时按进程可用的 CPU 并行度选择 worker 数，最多 256 个，无法获取时使用 1 个。
 `build --parallel` 生成的程序在每次启动时按同一规则选择，使用运行机器的可用并行度。
@@ -6316,7 +6317,7 @@ FixedArray，以及普通 enum、Option、Result；也支持 String 字段、Arr
 FixedArray<String, N>、含 List／Map／Set 的固定数组、嵌套拥有数组和混合拥有字段与 FixedArray 的普通记录也可借用，
 存储与借用资格分别检查。借用视图不获得清理责任；来源任务等待所有读者结束后才释放拥有存储。
 此能力不开放独占借用或 dyn 的跨 worker 共享。
-受检资源目前仅开放 `&vm.Vm`（内部 `&vm.Owner`），以及已有合法存储中包含 VM 的普通记录、枚举和容器。
+受检共享资源借用支持 `&shutdown.Controller` 和 `&vm.Vm`（内部 `&vm.Owner`）。VM 借用还支持已有合法存储中包含 VM 的普通记录、枚举和容器。
 接收 worker 获得指向同一个控制线程 VM 的临时代理，支持静态 join/race、动态 branch 和嵌套再借用。
 这里的“只读”指共享借用 VM 句柄；`call`、`load_source` 等仍可以改变 VM 内部状态，语义与 `share()` 一致。
 显式 `share()` 产生独立拥有别名；临时借用结束只归还代理引用，不执行 `Vm.close()`。
@@ -7334,7 +7335,9 @@ scope 主体直接声明的局部值保留到 join 完成；return、break、con
 
 显式导入 `joky/shutdown`。这是独立的、一次触发后保持状态的通知对象，不会自行取消任务或退出进程。
 支持 Local 与 Parallel 执行器。独立拥有的 Controller 可跨 worker 转移；用 `share()` 为各任务创建句柄。
-Controller 的普通借用及 Signals 保持 worker-local，不授予跨 worker 的共享借用能力。
+同一任务树的 `join`、`race` 和动态 `branch` 也可借用 `&shutdown.Controller`。
+接收方共享同一个通知状态，可查询、等待、请求停机，也可在嵌套子任务中再次借用。
+作用域汇合后归还借用。取消等待只注销该等待者。Signals 的订阅归创建它的任务所有。
 
 | 接口 | 结果与行为 |
 | --- | --- |
