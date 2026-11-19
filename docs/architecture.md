@@ -844,7 +844,9 @@ ParallelExecution 内层 Job 都保留到池完成子树排空；只保留最外
 完整调用图与任务包资格在构建或准备阶段检查，与实际 worker 数量无关。
 CLI 生成的 AOT 启动层解析参数／环境后填写 `JokyExecutionConfigV1`；运行库及嵌入入口不读取环境变量。
 `ParallelEntry::standalone_main_v1` 保留原固定配置行为，`standalone_driver_v1` 提供调用者包装的受检入口。
+未指定数量的 `--parallel` 在运行进程中查询可用 CPU 并行度，CLI 与原生启动包装共用该查询。
 数量只在池构造时生效，不改变线程归属、资源生命周期或清理屏障；1 worker 仍遵守 Parallel 准入。
+Local 轮询与 Parallel 仲裁共用 `CompletionPolicy`。`join` 成功时按源码顺序交付所有分支的结果，`race` 选出首个完成的分支，等其余分支清理完毕后交付胜者的结果。
 用户接口与配置优先级见[任务执行模式](language.md#任务执行模式)。
 
 静态 `explain_parallel` 报告经共享 PreparedModule 生成同一 ModulePlan，复用 Parallel effects、

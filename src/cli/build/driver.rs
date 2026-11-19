@@ -1,5 +1,6 @@
 //! Render the C entry without depending on installed headers.
 use super::build_error;
+use crate::cli::workers::StartupMode;
 use crate::cli::EntryPoint;
 use joky::{Error, ErrorCode, Type};
 
@@ -76,20 +77,21 @@ fn async_main(entry: &EntryPoint, main_slots: Option<usize>) -> Result<String, E
 }
 
 /// Startup policy belongs to CLI-generated executables, not the embedding ABI.
-pub(super) fn startup(
-    driver: String,
-    mode: joky::runtime::parallel::ExecutionMode,
-    project: bool,
-    runtime: bool,
-) -> String {
-    let (workers, call, driver) = match mode {
-        joky::runtime::parallel::ExecutionMode::Local => (
-            0,
-            "joky_local_main()",
+pub(super) fn startup(driver: String, mode: StartupMode, project: bool, runtime: bool) -> String {
+    let (call, driver) = match mode {
+        StartupMode::Local => (
+            "joky_local_main()".to_owned(),
             driver.replacen("int main(void)", "static int joky_local_main(void)", 1),
         ),
-        joky::runtime::parallel::ExecutionMode::Parallel { workers } => {
-            (workers, "joky_parallel_main(workers)", driver)
+        StartupMode::Parallel { workers } => {
+            let default = workers.map_or_else(
+                || "__joky_available_task_workers()".to_owned(),
+                |n| n.to_string(),
+            );
+            (
+                format!("joky_parallel_main(workers ? workers : {default})"),
+                driver,
+            )
         }
     };
     let (headers, enter, prepare) = if project {
@@ -101,6 +103,7 @@ pub(super) fn startup(
     } else {
         ("", "", "")
     };
+    let parallel = u8::from(mode != StartupMode::Local);
     let parser = include_str!("startup.c");
     let (process_decl, process_init) = if runtime {
         ("extern int32_t joky_process_init_v1(int32_t, const char *const *);\nextern void joky_runtime_print_error(void);",
@@ -108,7 +111,7 @@ pub(super) fn startup(
     } else {
         ("", "")
     };
-    format!("{headers}\n{parser}\n{process_decl}\n{driver}\n{enter}\nint main(int argc, char **argv) {{\n    uint32_t workers = {workers};\n    int program_start = argc;\n    if (joky_startup_workers(argc, argv, &workers, &program_start) != 0) return 1;\n    {process_init}\n    {prepare}\n    return {call};\n}}\n")
+    format!("{headers}\n{parser}\n{process_decl}\n{driver}\n{enter}\nint main(int argc, char **argv) {{\n    uint32_t workers = 0;\n    int program_start = argc;\n    if (joky_startup_workers(argc, argv, {parallel}, &workers, &program_start) != 0) return 1;\n    {process_init}\n    {prepare}\n    return {call};\n}}\n")
 }
 
 #[cfg(test)]

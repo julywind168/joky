@@ -259,7 +259,7 @@ impl Execution {
         let Instruction::Concurrent { kind, branches, .. } = &frame.function.code[frame.pc] else {
             unreachable!()
         };
-        let kind = if *kind == ConcurrentKind::Join { 0 } else { 1 };
+        let policy = ScopeKind::from(*kind).completion_policy();
         let branches: Vec<_> = branches
             .iter()
             .map(|b| {
@@ -278,7 +278,7 @@ impl Execution {
         } else {
             None
         };
-        let mut group = pool::Group::new(kind);
+        let mut group = pool::Group::new(policy);
         let publication = (|| {
             let mut factories = Vec::new();
             for (target, args, _, _) in &branches {

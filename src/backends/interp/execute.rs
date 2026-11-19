@@ -4,7 +4,7 @@ use super::{host::HostPending, *};
 use crate::{
     core::integer::IntegerOutcome,
     runtime::suspension::{InterpretedTask, ResumeError},
-    runtime::task_scope::{ChildId, CompletionPolicy, GroupPoll, LocalTaskGroup, LocalTaskScope},
+    runtime::task_scope::{ChildId, GroupPoll, LocalTaskGroup, LocalTaskScope, ScopeKind},
     vm::InterpreterLimits,
     RuntimeFrame,
 };
@@ -1298,14 +1298,7 @@ impl Execution {
                 )
             })
             .collect::<Result<_, _>>()?;
-        let group = LocalTaskGroup::new(
-            if kind == ConcurrentKind::Join {
-                CompletionPolicy::All
-            } else {
-                CompletionPolicy::First
-            },
-            children.len(),
-        )?;
+        let group = LocalTaskGroup::new(ScopeKind::from(kind).completion_policy(), children.len())?;
         for (_, _, _, _, owned) in &children {
             for (_, src) in owned {
                 self.frame_mut(id).cleanups.snapshot(*src)?;
@@ -2768,12 +2761,11 @@ fn run_frame(
                             Err(error) => return Step::Failed(error),
                         }
                     }
-                    frame
-                        .remote_scopes
-                        .as_mut()
-                        .unwrap()
-                        .groups
-                        .push(crate::runtime::parallel::pool::Group::new(2));
+                    frame.remote_scopes.as_mut().unwrap().groups.push(
+                        crate::runtime::parallel::pool::Group::new(
+                            ScopeKind::Dynamic.completion_policy(),
+                        ),
+                    );
                 }
                 frame.pc += 1;
             }

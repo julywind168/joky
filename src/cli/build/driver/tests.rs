@@ -1,7 +1,7 @@
 //! Execute generated startup wrappers and observe real task worker identities.
 use super::*;
 use crate::cli::scratch;
-use joky::{aot::AotCompiler, runtime::parallel::ExecutionMode, FunctionSignature};
+use joky::{aot::AotCompiler, FunctionSignature};
 use std::{path::Path, process::Command};
 
 #[path = "../../../../tests/support/runtime.rs"]
@@ -46,7 +46,7 @@ fn startup_workers_native_parser_matches_run_policy() {
     let binary = link(
         &startup(
             driver.into(),
-            ExecutionMode::Parallel { workers: 1 },
+            StartupMode::Parallel { workers: Some(1) },
             false,
             false,
         ),
@@ -124,7 +124,30 @@ fn startup_workers_native_parser_matches_run_policy() {
     assert_eq!(output.stdout, b"3\n");
     let mode =
         crate::cli::workers::resolve(true, Some(3), Some(std::ffi::OsStr::new("bad"))).unwrap();
-    assert_eq!(mode, ExecutionMode::Parallel { workers: 3 });
+    assert_eq!(mode, StartupMode::Parallel { workers: Some(3) });
+
+    // Simulate moving one auto-configured executable between machines.
+    let auto_driver = format!("{driver}\nuint32_t __joky_available_task_workers(void) {{ return (uint32_t)atoi(getenv(\"TEST_CPUS\")); }}");
+    let auto = link(
+        &startup(
+            auto_driver,
+            StartupMode::Parallel { workers: None },
+            false,
+            false,
+        ),
+        work.path(),
+        "auto",
+        None,
+    );
+    for cpus in ["2", "9"] {
+        let output = Command::new(&auto)
+            .env_remove("JOKY_TASK_WORKERS")
+            .env("TEST_CPUS", cpus)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(output.stdout, format!("{cpus}\n").as_bytes());
+    }
 }
 
 #[test]
@@ -146,7 +169,7 @@ fn startup_workers_same_aot_code_uses_selected_threads_and_preserves_embedding()
         extern fn observe() @suspends -> Int32
         fn root() @suspends -> Int32 {
             let (a, b, c) = join { observe(), observe(), observe() }
-            a + b + c
+            a | b | c
         }
     "#,
             )
@@ -175,20 +198,27 @@ int32_t observe(JokyCpsFrame *frame) {
 }
 "#;
     let driver = entry.standalone_driver_v1(64).unwrap();
+    let automatic = crate::cli::workers::resolve(true, None, None).unwrap();
+    assert_eq!(automatic, StartupMode::Parallel { workers: None });
+    let expected_workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(256));
+    assert_eq!(
+        automatic.execution_mode(),
+        joky::runtime::parallel::ExecutionMode::Parallel {
+            workers: expected_workers
+        }
+    );
+    let expected_mask = (1 << expected_workers.min(3)) - 1;
     let binary = link(
-        &format!(
-            "{}\n{probe}",
-            startup(driver, ExecutionMode::Parallel { workers: 3 }, false, true)
-        ),
+        &format!("{}\n{probe}", startup(driver, automatic, false, true)),
         work.path(),
         "parallel",
         Some(&object),
     );
     for (argument, environment, expected) in [
-        (None, None, 7),
-        (Some("1"), None, 3),
+        (None, None, expected_mask),
+        (Some("1"), None, 1),
         (Some("3"), None, 7),
-        (None, Some("1"), 3),
+        (None, Some("1"), 1),
         (Some("3"), Some("bad"), 7),
     ] {
         let mut command = Command::new(&binary);
@@ -217,5 +247,5 @@ int32_t observe(JokyCpsFrame *frame) {
         .env("JOKY_TASK_WORKERS", "3")
         .output()
         .unwrap();
-    assert_eq!(output.status.code(), Some(3), "{output:?}");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
 }

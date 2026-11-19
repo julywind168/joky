@@ -63,7 +63,7 @@ Options:
   --no-prelude        Disable implicit standard-library imports
   --diagnostic-format <text|json>  Select check diagnostic output (default: text)
   --strict-native-stack  Require budgeted synchronous native paths (macOS arm64)
-  --parallel          Enable checked Parallel execution (default: 1 worker)
+  --parallel          Enable checked Parallel execution (default: available CPUs, up to 256)
   --task-workers N    Enable Parallel with 1..256 workers; build sets a startup default
   -q, --quiet         Hide run startup progress (errors are still reported)
   -v, --verbose       Show run startup progress and timings even when stderr is redirected
@@ -119,7 +119,7 @@ enum Command {
         source: PathBuf,
         output: Option<PathBuf>,
         prelude: bool,
-        mode: ExecutionMode,
+        mode: workers::StartupMode,
         strict_native_stack: bool,
     },
 }
@@ -321,7 +321,7 @@ impl Command {
             workers,
             environment.as_deref(),
         )?;
-        if strict_native_stack && (interpreter || !matches!(mode, ExecutionMode::Local)) {
+        if strict_native_stack && (interpreter || mode != workers::StartupMode::Local) {
             return Err(cli_argument_error(
                 "--strict-native-stack requires local native execution",
             ));
@@ -344,7 +344,7 @@ impl Command {
                 interpreter,
                 arguments,
                 prelude,
-                mode,
+                mode: mode.execution_mode(),
                 strict_native_stack,
             })
         }

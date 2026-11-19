@@ -1,10 +1,7 @@
 //! Project manifests, explicit module roots, and relocatable native bundles.
 mod dependencies;
-use super::{build, cli_argument_error, cli_error_with_code, EntryPoint};
-use joky::{
-    parser::ast::Module, runtime::parallel::ExecutionMode, EditorSources, Error, ErrorCode,
-    TypeRegistry,
-};
+use super::{build, cli_argument_error, cli_error_with_code, workers::StartupMode, EntryPoint};
+use joky::{parser::ast::Module, EditorSources, Error, ErrorCode, TypeRegistry};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -349,7 +346,7 @@ impl Project {
         ast: &Module,
         entry: EntryPoint,
         output: Option<&Path>,
-        mode: ExecutionMode,
+        mode: StartupMode,
         strict_native_stack: bool,
     ) -> Result<PathBuf, Error> {
         let output = output.map_or_else(|| self.root.join("dist"), PathBuf::from);

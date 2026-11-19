@@ -8,6 +8,15 @@ use crate::{
     Error, ErrorCode, ErrorPhase,
 };
 use std::{sync::Arc, task::Poll};
+
+/// CPU-based default shared by CLI runs and generated executable startup wrappers.
+#[doc(hidden)]
+#[export_name = "__joky_available_task_workers"]
+pub extern "C" fn available_task_workers() -> u32 {
+    std::thread::available_parallelism().map_or(1, |n| n.get().min(super::config::MAX_WORKERS))
+        as u32
+}
+
 #[repr(C)]
 pub struct ExecutionConfigV1 {
     pub version: u32,

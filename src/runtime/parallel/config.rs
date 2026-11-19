@@ -2,6 +2,8 @@
 use super::ParallelExecutor;
 use crate::{runtime::executor::HostExecutor, Error, ErrorCode, ErrorPhase};
 
+pub(super) const MAX_WORKERS: usize = 256;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ExecutionMode {
     #[default]
@@ -12,7 +14,7 @@ pub enum ExecutionMode {
 }
 impl ExecutionMode {
     pub fn validate(self) -> Result<Self, Error> {
-        if matches!(self, Self::Parallel { workers } if workers == 0 || workers > 256) {
+        if matches!(self, Self::Parallel { workers } if workers == 0 || workers > MAX_WORKERS) {
             return Err(Error::new_with_code(
                 ErrorPhase::Runtime,
                 ErrorCode::InvalidArgument,

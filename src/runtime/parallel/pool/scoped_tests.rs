@@ -14,7 +14,7 @@ fn scoped_borrow_parent_cancel_during_poll_cannot_deliver_missing_results() {
     struct Parent;
     impl Job for Parent {
         fn poll(&mut self) -> Poll<Result<Output, Error>> {
-            let mut group = Group::new(0);
+            let mut group = Group::new(CompletionPolicy::All);
             group
                 .publish(vec![Box::new(|| Ok(Box::new(Reader)))])
                 .unwrap();
@@ -83,7 +83,7 @@ fn scoped_borrow_publication_failure_never_starts_a_partial_batch() {
                         }) as Factory
                     })
                     .collect();
-                let mut group = Group::new(0);
+                let mut group = Group::new(CompletionPolicy::All);
                 let error = group.publish(factories).unwrap_err();
                 assert_eq!(error.code(), ErrorCode::ResourceLimit);
                 assert!(group.handles.is_empty());
@@ -156,7 +156,7 @@ fn scoped_borrow_pool_retains_failed_parent_until_running_reader_cleanup() {
                     release: self.release.take().unwrap(),
                     events: self.events.clone(),
                 };
-                let mut group = Group::new(0);
+                let mut group = Group::new(CompletionPolicy::All);
                 group
                     .publish(vec![Box::new(move || Ok(Box::new(reader)))])
                     .unwrap();

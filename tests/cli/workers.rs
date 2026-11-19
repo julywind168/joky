@@ -10,15 +10,19 @@ fn startup_workers_run_build_and_nonexecution_policy() {
     );
     for interpreter in [false, true] {
         for (flags, environment) in [
-            (vec!["--parallel"], "3"),
-            (vec!["--parallel", "--task-workers", "1"], "bad"),
-            (vec!["--task-workers", "3", "--parallel"], "bad"),
+            (vec!["--parallel"], None),
+            (vec!["--parallel"], Some("3")),
+            (vec!["--parallel", "--task-workers", "1"], Some("bad")),
+            (vec!["--task-workers", "3", "--parallel"], Some("bad")),
         ] {
             let mut command = work.command();
             command
                 .args(["run", "main.jk"])
                 .args(flags)
-                .env("JOKY_TASK_WORKERS", environment);
+                .env_remove("JOKY_TASK_WORKERS");
+            if let Some(value) = environment {
+                command.env("JOKY_TASK_WORKERS", value);
+            }
             if interpreter {
                 command.arg("--interpreter");
             }

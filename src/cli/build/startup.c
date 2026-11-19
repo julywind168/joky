@@ -4,7 +4,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-static int joky_startup_workers(int argc, char **argv, uint32_t *workers, int *program_start) {
+extern uint32_t __joky_available_task_workers(void);
+
+static int joky_startup_workers(int argc, char **argv, int parallel, uint32_t *workers, int *program_start) {
     *program_start = argc;
     const char *value = NULL;
     const char *source = "--task-workers";
@@ -32,7 +34,7 @@ static int joky_startup_workers(int argc, char **argv, uint32_t *workers, int *p
         source = "JOKY_TASK_WORKERS";
     }
     if (value == NULL) return 0;
-    if (*workers == 0) {
+    if (!parallel) {
         fprintf(stderr, "%s requires a Parallel executable; rebuild with --parallel\n", source);
         return 1;
     }

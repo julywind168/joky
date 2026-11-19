@@ -1,5 +1,6 @@
 //! Fixed-worker execution. Only factories and terminal packets cross threads.
 use super::{Guard, Lease, Storage};
+use crate::runtime::task_scope::CompletionPolicy;
 use crate::{Error, ErrorCode, ErrorPhase};
 use std::{
     any::Any,
@@ -473,7 +474,7 @@ impl ParallelExecutor {
                 "Parallel control must be created outside task workers",
             ));
         }
-        if workers == 0 || workers > 256 || max_tasks == 0 {
+        if workers == 0 || workers > super::config::MAX_WORKERS || max_tasks == 0 {
             return Err(invalid(
                 "Parallel workers must be 1..=256 and task capacity must be positive",
             ));
@@ -945,7 +946,6 @@ thread_local! {
 /// Per-scope arbitration. The owner reads only synchronized terminal packets.
 pub(crate) struct Group {
     arbiter: Arc<Arbiter>,
-    kind: u32,
     handles: Vec<Handle>,
     selected: Option<usize>,
     failure: Option<Error>,
@@ -959,11 +959,11 @@ impl Group {
             crate::runtime::isolate::retain_failure(&mut self.failure, error);
         }
     }
-    pub(crate) fn new(kind: u32) -> Self {
+    pub(crate) fn new(policy: CompletionPolicy) -> Self {
         Self {
             arbiter: Arc::new(Arbiter {
                 parent: CURRENT.with(|c| c.borrow().as_ref().map(Arc::downgrade)),
-                kind,
+                policy,
                 propagate_failure: !crate::runtime::isolate::active(),
                 state: Mutex::new(Arbitration {
                     selected: None,
@@ -972,7 +972,6 @@ impl Group {
                     charge: None,
                 }),
             }),
-            kind,
             handles: Vec::new(),
             selected: None,
             failure: None,
@@ -1010,7 +1009,7 @@ impl Group {
         // last cleaned flag is observed. Refresh after that barrier, before
         // discarding losing results, or a stale None also discards the winner.
         self.selected = lock(&self.arbiter.state).selected;
-        if self.kind == 1 {
+        if self.arbiter.policy == CompletionPolicy::First {
             for (index, handle) in self.handles.iter().enumerate() {
                 if self.selected != Some(index) && !handle.failed() {
                     drop(handle.take());
@@ -1067,7 +1066,7 @@ impl Group {
         self.failure.clone().map_or(Ok(true), Err)
     }
     pub(crate) fn next_result(&self) -> Option<usize> {
-        if self.kind == 1 {
+        if self.arbiter.policy == CompletionPolicy::First {
             self.selected.filter(|&i| !self.taken[i])
         } else {
             self.taken.iter().position(|taken| !taken)
@@ -1078,7 +1077,7 @@ impl Group {
             return Err(invalid("Parallel result is not ready"));
         }
         if self.taken.get(index).copied() != Some(false)
-            || (self.kind == 1 && self.selected != Some(index))
+            || (self.arbiter.policy == CompletionPolicy::First && self.selected != Some(index))
         {
             return Err(invalid("Parallel result was consumed or is not the winner"));
         }
@@ -1110,7 +1109,7 @@ struct Arbitration {
 }
 struct Arbiter {
     parent: Option<Weak<Task>>,
-    kind: u32,
+    policy: CompletionPolicy,
     propagate_failure: bool,
     state: Mutex<Arbitration>,
 }
@@ -1137,7 +1136,7 @@ impl Arbiter {
                     crate::runtime::isolate::retain_failure(&mut state.failure, error);
                 }
             } else {
-                if self.kind != 1 && error.is_none() {
+                if self.policy == CompletionPolicy::All && error.is_none() {
                     return;
                 }
                 state.selected = Some(index);
@@ -1187,7 +1186,7 @@ mod tests {
         impl Job for Parent {
             fn poll(&mut self) -> Poll<Result<Output, Error>> {
                 let open = Arc::new(AtomicBool::new(false));
-                let mut group = Group::new(1);
+                let mut group = Group::new(CompletionPolicy::First);
                 let factories: Vec<Factory> = (0..2)
                     .map(|_| {
                         let open = open.clone();

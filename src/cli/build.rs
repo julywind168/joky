@@ -1,6 +1,7 @@
 //! Compile and link a standalone executable, publishing it only after success.
 mod driver;
 
+use crate::cli::workers::StartupMode;
 use joky::{aot::AotCompiler, parser::ast::Module, Error, ErrorCode, ErrorPhase};
 use std::{
     path::{Path, PathBuf},
@@ -13,7 +14,7 @@ pub(super) fn build(
     entry_point: super::EntryPoint,
     source: &Path,
     output: &Path,
-    mode: joky::runtime::parallel::ExecutionMode,
+    mode: StartupMode,
     project: bool,
     strict_native_stack: bool,
 ) -> Result<(), Error> {
@@ -69,8 +70,8 @@ pub(super) fn build(
     compiler.set_strict_native_stack(strict_native_stack)?;
     compiler.compile_module(ast)?;
     let parallel_main = match mode {
-        joky::runtime::parallel::ExecutionMode::Local => None,
-        joky::runtime::parallel::ExecutionMode::Parallel { .. } => Some(
+        StartupMode::Local => None,
+        StartupMode::Parallel { .. } => Some(
             compiler
                 .parallel_entry("main")?
                 .standalone_driver_v1(4096)?,

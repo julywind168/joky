@@ -2,12 +2,52 @@
 //! Selection does not release losers or deliver owning results: the backend must
 //! retain all captures/results until its cleanup and result-transfer boundary.
 use super::{ChildId, LocalTaskScope};
+use crate::parser::ast::ConcurrentKind;
 use crate::{Error, ErrorCode, ErrorPhase};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CompletionPolicy {
     All,
     First,
+}
+
+/// Scope kinds on the private v1 task protocol boundary.
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ScopeKind {
+    Join = 0,
+    Race = 1,
+    Dynamic = 2,
+    Isolate = 3,
+}
+
+impl From<ConcurrentKind> for ScopeKind {
+    fn from(kind: ConcurrentKind) -> Self {
+        match kind {
+            ConcurrentKind::Join => Self::Join,
+            ConcurrentKind::Race => Self::Race,
+            ConcurrentKind::Isolate => Self::Isolate,
+        }
+    }
+}
+
+impl ScopeKind {
+    pub(crate) fn from_abi(kind: u32) -> Option<Self> {
+        match kind {
+            0 => Some(Self::Join),
+            1 => Some(Self::Race),
+            2 => Some(Self::Dynamic),
+            3 => Some(Self::Isolate),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn completion_policy(self) -> CompletionPolicy {
+        match self {
+            Self::Join | Self::Dynamic => CompletionPolicy::All,
+            Self::Race | Self::Isolate => CompletionPolicy::First,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

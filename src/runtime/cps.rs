@@ -854,7 +854,7 @@ unsafe fn round_select(root: *mut CpsFrame) -> Option<(*mut DynamicTaskScope, Ch
         if !frame
             .task_protocol
             .last()
-            .is_some_and(|scope| scope.kind == 3)
+            .is_some_and(|scope| scope.kind == crate::runtime::task_scope::ScopeKind::Isolate)
         {
             pending.extend(
                 frame
@@ -892,7 +892,7 @@ unsafe fn round_reset(root: *mut CpsFrame) {
         if !frame
             .task_protocol
             .last()
-            .is_some_and(|scope| scope.kind == 3)
+            .is_some_and(|scope| scope.kind == crate::runtime::task_scope::ScopeKind::Isolate)
         {
             pending.extend(
                 frame

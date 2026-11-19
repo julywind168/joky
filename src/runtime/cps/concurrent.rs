@@ -3,7 +3,7 @@
 use super::{CpsFrame, INVALID_STATE};
 use crate::runtime::{
     error::record_error,
-    task_scope::{CompletionPolicy, GroupPoll, LocalTaskGroup},
+    task_scope::{GroupPoll, LocalTaskGroup, ScopeKind},
 };
 use crate::{Error, ErrorCode, ErrorPhase};
 
@@ -30,12 +30,10 @@ pub(crate) unsafe extern "C" fn open(frame: *mut CpsFrame, kind: u32, count: usi
         {
             return Err(invalid("Invalid prepared static task group"));
         }
-        let policy = match kind {
-            0 => CompletionPolicy::All,
-            1 => CompletionPolicy::First,
-            _ => return Err(invalid("Invalid static task group kind")),
+        let Some(kind @ (ScopeKind::Join | ScopeKind::Race)) = ScopeKind::from_abi(kind) else {
+            return Err(invalid("Invalid static task group kind"));
         };
-        LocalTaskGroup::new(policy, count)
+        LocalTaskGroup::new(kind.completion_policy(), count)
     };
     match prepare() {
         Ok(group) => {

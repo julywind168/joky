@@ -2,6 +2,7 @@
 //! The checked compiler supplies the local polling driver; this module owns
 //! preparation, publication, terminal barriers and one-time result delivery.
 use super::{task, CpsFrame};
+use crate::runtime::task_scope::ScopeKind;
 use crate::{Error, ErrorCode, ErrorPhase};
 use std::{cell::Cell, rc::Rc};
 
@@ -11,7 +12,7 @@ pub(super) struct Scope {
     pub(super) remote: Option<crate::runtime::parallel::pool::Group>,
     _charge: Option<crate::runtime::parallel::Lease>,
     pub(super) id: u64,
-    pub(super) kind: u32,
+    pub(super) kind: ScopeKind,
     capacity: usize,
     prepared: Vec<(u64, Box<CpsFrame>)>,
     entries: Vec<Rc<task::CheckedEntry>>,
@@ -35,7 +36,7 @@ pub(super) fn remote(frame: &mut CpsFrame) -> Option<&mut crate::runtime::parall
         .task_protocol
         .iter_mut()
         .rev()
-        .find(|scope| scope.kind != 2)?
+        .find(|scope| scope.kind != ScopeKind::Dynamic)?
         .remote
         .as_mut()
 }
@@ -88,17 +89,22 @@ pub(crate) unsafe extern "C" fn context(frame: *mut CpsFrame) {
 pub(crate) unsafe extern "C" fn open(kind: u32, capacity: usize) -> u64 {
     let result = (|| {
         let frame = parent()?;
+        let kind =
+            ScopeKind::from_abi(kind).ok_or_else(|| invalid("Invalid task scope admission"))?;
         if (*frame).state == super::FAILED
-            || kind > 3
-            || (kind == 3 && capacity != 1)
+            || (kind == ScopeKind::Isolate && capacity != 1)
             || capacity > super::MAX_DYNAMIC_TASK_CHILDREN
-            || (kind != 2 && capacity == 0)
+            || (kind != ScopeKind::Dynamic && capacity == 0)
             || (*frame).task_protocol.iter().any(|scope| scope.draining)
-            || (kind != 2 && (*frame).task_protocol.iter().any(|scope| scope.kind != 2))
+            || (kind != ScopeKind::Dynamic
+                && (*frame)
+                    .task_protocol
+                    .iter()
+                    .any(|scope| scope.kind != ScopeKind::Dynamic))
         {
             return Err(invalid("Invalid task scope admission"));
         }
-        if kind == 3 {
+        if kind == ScopeKind::Isolate {
             (*frame).isolated_failure = 0;
         }
         let id = crate::runtime::task_scope::fresh_identity()?;
@@ -112,12 +118,12 @@ pub(crate) unsafe extern "C" fn open(kind: u32, capacity: usize) -> u64 {
         prepared
             .try_reserve(capacity)
             .map_err(|_| invalid("Task scope capacity exhausted"))?;
-        if kind == 2 {
+        if kind == ScopeKind::Dynamic {
             super::task_scope_enter(frame);
         }
         (*frame).task_protocol.push(Scope {
-            remote: (kind != 3 && crate::runtime::parallel::pool::active())
-                .then(|| crate::runtime::parallel::pool::Group::new(kind)),
+            remote: (kind != ScopeKind::Isolate && crate::runtime::parallel::pool::active())
+                .then(|| crate::runtime::parallel::pool::Group::new(kind.completion_policy())),
             _charge: charge,
             id,
             kind,
@@ -152,7 +158,7 @@ pub(crate) unsafe extern "C" fn current(kind: u32) -> u64 {
             .task_protocol
             .iter()
             .rev()
-            .find(|scope| (scope.kind == 2) == (kind == 2))
+            .find(|scope| (scope.kind == ScopeKind::Dynamic) == (kind == ScopeKind::Dynamic as u32))
             .map(|scope| scope.id)
             .ok_or_else(|| invalid("Missing current task scope"))
     }) {
@@ -181,12 +187,12 @@ pub(crate) unsafe extern "C" fn prepare(
             || record.closed
             || record.terminal.is_some()
             || record.draining
-            || (record.kind != 2 && record.published)
-            || (record.kind != 2 && record.prepared.len() >= record.capacity)
+            || (record.kind != ScopeKind::Dynamic && record.published)
+            || (record.kind != ScopeKind::Dynamic && record.prepared.len() >= record.capacity)
         {
             return Err(invalid("Task scope is closed to preparation"));
         }
-        if record.kind == 2 {
+        if record.kind == ScopeKind::Dynamic {
             super::check_dynamic_child_capacity(&(*frame).task_scopes, record.prepared.len())?;
         }
         let code = task::lookup(&*frame, entry)
@@ -258,8 +264,8 @@ pub(crate) unsafe extern "C" fn publish(scope: u64, children: *const u64, count:
             || record.terminal.is_some()
             || record.draining
             || record.prepared.len() != count
-            || (record.kind == 2 && count != 1)
-            || (record.kind != 2 && (record.published || count != record.capacity))
+            || (record.kind == ScopeKind::Dynamic && count != 1)
+            || (record.kind != ScopeKind::Dynamic && (record.published || count != record.capacity))
         {
             return Err(invalid("Invalid task publication batch"));
         }
@@ -288,7 +294,7 @@ pub(crate) unsafe extern "C" fn publish(scope: u64, children: *const u64, count:
             })
         {
             let record = &mut (&mut (*frame).task_protocol)[index];
-            if matches!(record.kind, 0..=2)
+            if record.kind != ScopeKind::Isolate
                 && record.prepared.iter_mut().all(|(_, child)| {
                     let code = child.task_code.as_ref().unwrap().clone();
                     super::parallel::scoped_eligible(child, &code)
@@ -306,7 +312,7 @@ pub(crate) unsafe extern "C" fn publish(scope: u64, children: *const u64, count:
         }
         // A dynamic scope can already contain remote children. Local fallback
         // affects only this registration and must retain their drain barrier.
-        if !use_remote && (&(*frame).task_protocol)[index].kind != 2 {
+        if !use_remote && (&(*frame).task_protocol)[index].kind != ScopeKind::Dynamic {
             (&mut (*frame).task_protocol)[index].remote = None;
         }
         let record = &(&(*frame).task_protocol)[index];
@@ -323,12 +329,12 @@ pub(crate) unsafe extern "C" fn publish(scope: u64, children: *const u64, count:
             record.remote.as_mut().unwrap().publish(factories)?;
             record.entries.extend(entries);
             record.published = true;
-            if record.kind != 2 {
+            if record.kind != ScopeKind::Dynamic {
                 (*frame).concurrent_results = (0..count).map(|_| None).collect();
             }
             return Ok(());
         }
-        if record.kind == 2 {
+        if record.kind == ScopeKind::Dynamic {
             let child = (&mut (*frame).task_protocol)[index]
                 .prepared
                 .pop()
@@ -346,11 +352,7 @@ pub(crate) unsafe extern "C" fn publish(scope: u64, children: *const u64, count:
             }
         } else {
             let group = crate::runtime::task_scope::LocalTaskGroup::new(
-                if record.kind == 0 {
-                    crate::runtime::task_scope::CompletionPolicy::All
-                } else {
-                    crate::runtime::task_scope::CompletionPolicy::First
-                },
+                record.kind.completion_policy(),
                 count,
             )?;
             let children = std::mem::take(&mut (&mut (*frame).task_protocol)[index].prepared);
@@ -391,7 +393,7 @@ pub(crate) unsafe extern "C" fn join(scope: u64) -> i32 {
     if !record.prepared.is_empty() {
         return report(invalid("Unpublished task captures remain"));
     }
-    if record.kind == 2 {
+    if record.kind == ScopeKind::Dynamic {
         (&mut (*frame).task_protocol)[index].closed = true;
         let outcome = (|| {
             let remote_ready = match (&mut (*frame).task_protocol)[index].remote.as_mut() {
@@ -499,74 +501,64 @@ pub(crate) unsafe extern "C" fn take(
 ) -> i32 {
     let result = (|| {
         let (frame, index) = lookup(scope)?;
-        let record = &(&(*frame).task_protocol)[index];
+        let record = &mut (&mut (*frame).task_protocol)[index];
         if let Some(error) = &record.failure {
             return Err(error.clone());
         }
         if (*frame).state == super::FAILED
-            || record.kind == 2
+            || record.kind == ScopeKind::Dynamic
             || record.terminal != Some(0)
             || !record.drained
             || record.draining
         {
             return Err(invalid("Task scope is not ready to deliver results"));
         }
-        if let Some(remote) = &record.remote {
-            let source = if record.kind == 1 {
-                remote
-                    .winner()
-                    .ok_or_else(|| invalid("Missing race winner"))?
-            } else {
-                child_index
-            };
-            if record.kind == 1 && child_index != 0 {
-                return Err(invalid("Race exposes only its winning result"));
-            }
-            let entry = record
-                .entries
-                .get(source)
-                .ok_or_else(|| invalid("Unknown parallel result"))?;
-            if entry.result_lanes != count || (count != 0 && lanes.is_null()) {
-                return Err(invalid("Task output packet layout mismatch"));
-            }
-            let key = entry.result_key;
-            let output = (&mut (*frame).task_protocol)[index]
-                .remote
-                .as_mut()
-                .unwrap()
-                .take(source)?;
-            return super::parallel::take(output, frame, key, lanes, count);
-        }
-        let group = (*frame)
-            .concurrent
-            .as_ref()
-            .ok_or_else(|| invalid("Missing task group"))?;
-        let source = if record.kind == 1 {
+        let source = if record.kind == ScopeKind::Race {
             if child_index != 0 {
                 return Err(invalid("Race exposes only its winning result"));
             }
-            *group
-                .completion_order()
-                .first()
-                .ok_or_else(|| invalid("Missing race winner"))?
+            match &record.remote {
+                Some(remote) => remote.winner(),
+                None => (*frame)
+                    .concurrent
+                    .as_ref()
+                    .ok_or_else(|| invalid("Missing task group"))?
+                    .completion_order()
+                    .first()
+                    .copied(),
+            }
+            .ok_or_else(|| invalid("Missing race winner"))?
         } else {
             child_index
         };
         let entry = record
             .entries
             .get(source)
-            .ok_or_else(|| invalid("Unknown task result"))?
-            .clone();
+            .ok_or_else(|| invalid("Unknown task result"))?;
         if entry.result_lanes != count || (count != 0 && lanes.is_null()) {
             return Err(invalid("Task output packet layout mismatch"));
         }
+        if let Some(remote) = &mut record.remote {
+            return super::parallel::take(
+                remote.take(source)?,
+                frame,
+                entry.result_key,
+                lanes,
+                count,
+            );
+        }
+        let entry = Rc::clone(entry);
         let packets = &mut (*frame).concurrent_results;
         let packet = packets
             .get_mut(source)
             .and_then(Option::as_deref_mut)
             .ok_or_else(|| invalid("Missing task result packet"))?
             as *mut CpsFrame;
-        (*frame).concurrent.as_mut().unwrap().take_result(source)?;
+        (*frame)
+            .concurrent
+            .as_mut()
+            .ok_or_else(|| invalid("Missing task group"))?
+            .take_result(source)?;
         if let Some(layout) = entry.layout.result_place() {
             crate::runtime::place::copy(
                 *lanes as *mut u8,
@@ -600,7 +592,7 @@ pub(crate) unsafe extern "C" fn cancel(scope: u64) -> i32 {
             if record.terminal.is_some() {
                 return 0;
             }
-            if record.kind != 2
+            if record.kind != ScopeKind::Dynamic
                 && (*frame)
                     .concurrent
                     .as_ref()
@@ -613,7 +605,7 @@ pub(crate) unsafe extern "C" fn cancel(scope: u64) -> i32 {
             }
             record.terminal.get_or_insert(3);
             record.closed = true;
-            if record.kind == 2 && !record.local_joined {
+            if record.kind == ScopeKind::Dynamic && !record.local_joined {
                 if let Some(dynamic) = (*frame).task_scopes.last_mut() {
                     dynamic.cancel();
                 }
@@ -648,7 +640,7 @@ pub(crate) unsafe extern "C" fn drain(scope: u64) -> i32 {
     if record.terminal.is_none() {
         return join(scope);
     }
-    if record.kind != 2 && record.remote.is_some() {
+    if record.kind != ScopeKind::Dynamic && record.remote.is_some() {
         let record = &mut (&mut (*frame).task_protocol)[index];
         return match record.remote.as_mut().unwrap().poll() {
             Ok(false) => 1,
@@ -675,7 +667,7 @@ pub(crate) unsafe extern "C" fn drain(scope: u64) -> i32 {
     {
         return report(invalid("Cannot drain a running task"));
     }
-    if kind != 2 {
+    if kind != ScopeKind::Dynamic {
         if let Some(group) = &mut (*frame).concurrent {
             group.stop(None);
         }
@@ -685,7 +677,7 @@ pub(crate) unsafe extern "C" fn drain(scope: u64) -> i32 {
         }
     }
     let mut drain_failure = None;
-    if kind == 2 {
+    if kind == ScopeKind::Dynamic {
         if let Some(remote) = (&mut (*frame).task_protocol)[index].remote.as_mut() {
             match remote.cancel_and_drain() {
                 Ok(false) => return 1,
@@ -694,7 +686,8 @@ pub(crate) unsafe extern "C" fn drain(scope: u64) -> i32 {
             }
         }
     }
-    let local_pending = kind == 2 && !(&(*frame).task_protocol)[index].local_joined;
+    let local_pending =
+        kind == ScopeKind::Dynamic && !(&(*frame).task_protocol)[index].local_joined;
     if local_pending {
         let mut ready = true;
         if let Some(dynamic) = (*frame).task_scopes.last_mut() {
@@ -724,7 +717,7 @@ pub(crate) unsafe extern "C" fn drain(scope: u64) -> i32 {
                 (*frame).task_scopes.pop();
                 (&mut (*frame).task_protocol)[index].local_joined = true;
             }
-        } else if kind != 2 && (*frame).concurrent.is_some() {
+        } else if kind != ScopeKind::Dynamic && (*frame).concurrent.is_some() {
             return super::concurrent::drain(frame);
         }
         0
@@ -767,7 +760,7 @@ pub(crate) unsafe extern "C" fn release(scope: u64) -> i32 {
     let kind = record.kind;
     let record = (*frame).task_protocol.pop().unwrap();
     let outcome = crate::runtime::error::checked(|| {
-        if kind != 2 {
+        if kind != ScopeKind::Dynamic {
             super::release_children(frame);
         }
         drop(record);

@@ -5,6 +5,7 @@ use crate::core::ir::{
 };
 use crate::core::types::Type;
 use crate::runtime::cps::{CpsFrame, DONE, FAILED, INVALID_STATE, RUNTIME_ERROR};
+use crate::runtime::task_scope::ScopeKind;
 use crate::{
     parser::ast::{BinOp, BufferIntrinsic, ConcurrentKind, UnaryOp},
     Error, ErrorCode, ErrorPhase,
@@ -1487,14 +1488,9 @@ fn lower_concurrent(builder: &mut FunctionBuilder, context: ConcurrentContext<'_
         state_offset,
         states,
     } = context;
-    let kind_tag = builder.ins().iconst(
-        types::I32,
-        match kind {
-            ConcurrentKind::Join => 0,
-            ConcurrentKind::Race => 1,
-            ConcurrentKind::Isolate => 3,
-        },
-    );
+    let kind_tag = builder
+        .ins()
+        .iconst(types::I32, ScopeKind::from(kind) as i64);
     let count = builder.ins().iconst(ptr_ty, branches.len() as i64);
     let scope = task_call(
         builder,
@@ -3152,7 +3148,7 @@ fn lower_ops(
                 let ExecMode::Suspends { frame, .. } = mode else {
                     unreachable!("task scopes are only valid in suspending functions")
                 };
-                let kind = builder.ins().iconst(types::I32, 2);
+                let kind = builder.ins().iconst(types::I32, ScopeKind::Dynamic as i64);
                 let capacity = builder.ins().iconst(ptr_ty, 0);
                 task_call(
                     builder,

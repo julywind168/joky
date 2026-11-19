@@ -8,7 +8,7 @@
 mod concurrent;
 pub(crate) mod layout;
 mod lifecycle;
-pub(crate) use concurrent::{CompletionPolicy, GroupPoll, LocalTaskGroup};
+pub(crate) use concurrent::{CompletionPolicy, GroupPoll, LocalTaskGroup, ScopeKind};
 
 use crate::{Error, ErrorCode, ErrorPhase};
 use std::sync::atomic::{AtomicU64, Ordering};

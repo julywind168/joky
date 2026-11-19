@@ -44,7 +44,7 @@ target/debug/joky build examples/chat -o /tmp/chat-app --parallel
 默认输出是项目下的 `dist/`。原生程序和清单声明的运行时资源一起组成应用目录，
 可整体搬动到相同目标平台，直接执行其中的 `chat`；它按自身位置定位资源，不需要 shell 启动脚本
 或安装 Joky 编译器。构建时选择 Local／Parallel，默认 Local。
-`--parallel` 构建的程序默认启动 1 个 task worker；同一份产物可在启动时用
+`--parallel` 构建的程序启动时按进程可用的 CPU 并行度选择 task worker 数。也可用
 `--task-workers 1` 或 `--task-workers 3` 选择数量，无需重新构建。
 也可使用 `JOKY_TASK_WORKERS=3 /tmp/chat-app/chat`；启动参数优先于环境变量，
 环境变量优先于构建默认值。旧的 `build --task-workers 3` 保留为设置 Parallel 默认数量的入口。

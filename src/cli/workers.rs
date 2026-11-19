@@ -3,6 +3,26 @@ use super::cli_argument_error;
 use joky::{runtime::parallel::ExecutionMode, Error};
 use std::ffi::OsStr;
 
+/// A bare Parallel option defers CPU detection until the program starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum StartupMode {
+    Local,
+    Parallel { workers: Option<usize> },
+}
+
+impl StartupMode {
+    pub(super) fn execution_mode(self) -> ExecutionMode {
+        match self {
+            Self::Local => ExecutionMode::Local,
+            Self::Parallel { workers } => ExecutionMode::Parallel {
+                workers: workers.unwrap_or_else(|| {
+                    joky::runtime::parallel::standalone::available_task_workers() as usize
+                }),
+            },
+        }
+    }
+}
+
 pub(super) fn parse(value: &OsStr, source: &str) -> Result<usize, Error> {
     value
         .to_str()
@@ -16,21 +36,20 @@ pub(super) fn resolve(
     parallel: bool,
     explicit: Option<usize>,
     environment: Option<&OsStr>,
-) -> Result<ExecutionMode, Error> {
+) -> Result<StartupMode, Error> {
     if !parallel {
         if environment.is_some() {
             return Err(cli_argument_error(
                 "JOKY_TASK_WORKERS requires Parallel execution; use --parallel",
             ));
         }
-        return Ok(ExecutionMode::Local);
+        return Ok(StartupMode::Local);
     }
     let workers = match explicit {
-        Some(n) => n,
+        Some(n) => Some(n),
         None => environment
             .map(|v| parse(v, "JOKY_TASK_WORKERS"))
-            .transpose()?
-            .unwrap_or(1),
+            .transpose()?,
     };
-    Ok(ExecutionMode::Parallel { workers })
+    Ok(StartupMode::Parallel { workers })
 }
