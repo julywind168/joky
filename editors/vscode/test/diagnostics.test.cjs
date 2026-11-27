@@ -11,7 +11,8 @@ test('LSP framing handles split headers, Unicode byte lengths and coalesced mess
   const first = frame({ method: 'first', params: { text: '中文🙂' } });
   stream.write(first.subarray(0, 9));
   assert.equal(received.length, 0);
-  stream.write(first.subarray(9, first.length - 2));
+  // Split the payload inside UTF-8 characters as well as between JSON tokens.
+  for (let i = 9; i < first.length - 2; i++) stream.write(first.subarray(i, i + 1));
   assert.equal(received.length, 0);
   stream.write(Buffer.concat([first.subarray(first.length - 2), frame({ method: 'second' })]));
   assert.deepEqual(received, [

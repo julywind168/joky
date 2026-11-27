@@ -24,7 +24,7 @@ MoverA/MoverB，在 Inspector 中分别配置 `speed`，用 F6 运行可看到�
 验收插件只在 `JOKY_G0_EDITOR_TEST=1` 时执行检查并退出编辑器。
 
 Cargo 子工程独立于主仓库 workspace，普通 Joky 构建不下载 Godot 依赖。
-`build.sh` 将当前平台的 Debug 动态库复制到 `demo/bin/`。
+`build.sh` 使用 Python 3 读取 Cargo 报告的产物路径，将本次构建的 Debug 动态库复制到 `demo/bin/`。
 修改 Rust 后退出 Godot、重建再打开；扩展动态卸载/重载已关闭。
 `godot-core` 的直接依赖用于 0.5.5 尚未由 `godot::meta` 转出的 `RawPtr` 类型，
 必须与 `godot` 保持同版本。

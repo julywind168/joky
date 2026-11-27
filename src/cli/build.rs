@@ -69,20 +69,19 @@ pub(super) fn build(
     let mut compiler = AotCompiler::with_symbol_prefix("joky_program", "__joky_user_")?;
     compiler.set_strict_native_stack(strict_native_stack)?;
     compiler.compile_module(ast)?;
-    let parallel_main = match mode {
-        StartupMode::Local => None,
-        StartupMode::Parallel { .. } => Some(
-            compiler
-                .parallel_entry(entry_point.parallel_root)?
-                .standalone_driver_v1(4096)?,
-        ),
-    };
     let requires_runtime =
         compiler.requires_runtime() || ast.imports.iter().any(|import| import.path == "joky/vm");
-    let main_slots = compiler.cps_frame_slots("main");
+    let driver_source = match mode {
+        StartupMode::Local => driver::render(
+            &entry_point,
+            compiler.cps_frame_slots("main"),
+            requires_runtime,
+        )?,
+        StartupMode::Parallel { .. } => compiler
+            .parallel_entry(entry_point.parallel_root)?
+            .standalone_driver_v1(4096)?,
+    };
     compiler.write_object(&object)?;
-    let driver_source =
-        parallel_main.unwrap_or(driver::render(&entry_point, main_slots, requires_runtime)?);
     let driver_source = driver::startup(driver_source, mode, project, requires_runtime);
     std::fs::write(&driver, driver_source).map_err(|error| {
         build_error(

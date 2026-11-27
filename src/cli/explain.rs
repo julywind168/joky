@@ -1,6 +1,6 @@
 //! Static parallel eligibility reports do not execute or publish user code.
 use super::{diagnostic, project, source, Command};
-use joky::ParallelDisposition;
+use joky::{Checker, ParallelDisposition};
 use std::ffi::OsString;
 
 pub(super) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, joky::Error> {
@@ -15,16 +15,16 @@ pub(super) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, jok
 
 pub(super) fn execute(path: &std::path::Path, prelude: bool) -> u8 {
     let result = (|| {
-        let mut vm = joky::vm::VmEngine::new();
-        vm.set_prelude_enabled(prelude);
+        let mut checker = Checker::new();
+        checker.set_prelude_enabled(prelude);
+        let types = checker.type_registry();
         let project = project::Project::load(path)?;
         let ast = match project {
-            Some(project) => project.resolve(vm.type_registry())?,
-            None => vm.type_registry().resolve_file(path)?,
+            Some(project) => project.resolve(types)?,
+            None => types.resolve_file(path)?,
         };
-        super::validate_program(&ast, vm.type_registry())
-            .map_err(|e| e.with_sources(ast.sources()))?;
-        let report = joky::explain_parallel(&ast, vm.type_registry(), "main")?;
+        super::validate_program(&ast, types).map_err(|e| e.with_sources(ast.sources()))?;
+        let report = joky::explain_parallel(&ast, types, "main")?;
         println!("Parallel eligibility for main (static analysis; program not executed)");
         println!("Eligible describes code and packets, not observed execution. Worker count, dynamic isolate context and borrowed source provenance are runtime conditions.");
         if let Some(error) = &report.entry_error {

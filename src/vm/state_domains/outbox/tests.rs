@@ -365,7 +365,7 @@ struct S { n:Int32 }
 fn make(n:Int32)->S{S{n:n}}
 fn read(s:&S)->Int32{s.n}
 fn operation(h:domain.WriteHandle<S>,target:outbox.Handle,zero:Int32) @suspends {
-    when "emit" (mut h) {
+    let _ = when "emit" (mut h) {
         h.n+=1
         let bytes="payload".into_bytes()
         outbox.emit(target,&bytes)

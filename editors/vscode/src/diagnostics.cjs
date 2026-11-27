@@ -7,26 +7,43 @@ function frame(message) {
 }
 
 function readMessages(stream, receive, fail) {
-  let buffer = Buffer.alloc(0);
-  let length;
+  let headerPrefix;
+  let body;
+  let written = 0;
   stream.on('data', data => {
-    buffer = Buffer.concat([buffer, data]);
     try {
-      while (buffer.length) {
-        if (length === undefined) {
-          const end = buffer.indexOf('\r\n\r\n');
-          if (end === -1 && buffer.length <= 8192) return;
-          const header = end < 0 || end > 8192 ? '' : buffer.toString('ascii', 0, end);
+      if (headerPrefix) {
+        data = Buffer.concat([headerPrefix, data]);
+        headerPrefix = undefined;
+      }
+      while (data.length) {
+        if (!body) {
+          const end = data.indexOf('\r\n\r\n');
+          if (end === -1 && data.length <= 8192) {
+            headerPrefix = data;
+            return;
+          }
+          const header = end < 0 || end > 8192 ? '' : data.toString('ascii', 0, end);
           const match = header.match(/^Content-Length: (\d+)\r?$/im);
-          length = match && Number(match[1]);
+          const length = match && Number(match[1]);
           if (!length || length > 16 * 1024 * 1024) throw new Error('Invalid Joky LSP message header');
-          buffer = buffer.subarray(end + 4);
+          data = data.subarray(end + 4);
+          if (data.length >= length) {
+            receive(JSON.parse(data.toString('utf8', 0, length)));
+            data = data.subarray(length);
+            continue;
+          }
+          body = Buffer.allocUnsafe(length);
+          written = 0;
         }
-        if (buffer.length < length) return;
-        const message = JSON.parse(buffer.toString('utf8', 0, length));
-        buffer = buffer.subarray(length);
-        length = undefined;
-        receive(message);
+        const count = data.copy(body, written);
+        written += count;
+        data = data.subarray(count);
+        if (written === body.length) {
+          const message = JSON.parse(body.toString('utf8'));
+          body = undefined;
+          receive(message);
+        }
       }
     } catch (error) {
       fail(error);

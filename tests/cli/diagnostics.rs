@@ -676,6 +676,7 @@ fn explain_parallel_resolves_projects_and_reports_rejection_and_source_errors() 
     );
     let output = work.cli(&["explain-parallel", "."]);
     failure(&output, "Unknown CLI host function `unknown`");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("embedding application"));
     assert!(output.stdout.is_empty());
     work.write("main.jk", "fn main() { }");
     let output = work.cli(&["explain-parallel", "joky.toml"]);

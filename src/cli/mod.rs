@@ -580,13 +580,15 @@ fn validate_module(
                 if types.is_builtin_host(&function.name) {
                     continue;
                 }
+                let hint = match function.name.as_str() {
+                    "print" | "println" | "print_int" | "print_int64" | "print_uint32"
+                    | "print_uint64" | "print_float64" => "import joky/io for print and println",
+                    _ => "custom host functions require registration by an embedding application",
+                };
                 return Err(cli_error(
                     &function.span,
                     ErrorCode::UnknownName,
-                    format!(
-                        "Unknown CLI host function `{}`; import joky/io for print and println",
-                        function.name
-                    ),
+                    format!("Unknown CLI host function `{}`: {hint}", function.name),
                 ));
             }
         }
