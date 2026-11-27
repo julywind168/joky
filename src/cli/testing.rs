@@ -178,13 +178,14 @@ fn suite(options: &Options) -> Result<u8, Error> {
         if project.entry.is_some() {
             let ast = project.resolve(checker.type_registry())?;
             checker.check_module(&ast)?;
-            for file in ast.sources().files() {
-                let path = Path::new(file.name());
-                if path.is_absolute() && path.starts_with(&project.source_root) {
+            for path in ast.sources().files().filter_map(|file| file.path()) {
+                if project.owns_test_source(path)? {
                     files.insert(path.to_owned());
                 }
             }
-            collect_files(&project.source_root, &mut files)?;
+            files.extend(project::source_files_in(&project.source_root, |name| {
+                name.ends_with("_test.jk")
+            })?);
         } else {
             files.extend(project.source_files()?);
         }
@@ -259,21 +260,6 @@ fn suite(options: &Options) -> Result<u8, Error> {
         failed
     );
     Ok(u8::from(failed != 0))
-}
-
-fn collect_files(directory: &Path, files: &mut BTreeSet<PathBuf>) -> Result<(), Error> {
-    for entry in std::fs::read_dir(directory).map_err(io)? {
-        let entry = entry.map_err(io)?;
-        let kind = entry.file_type().map_err(io)?;
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if kind.is_dir() && !name.starts_with('.') && name != "target" && name != "dist" {
-            collect_files(&entry.path(), files)?;
-        } else if kind.is_file() && name.ends_with("_test.jk") {
-            files.insert(entry.path());
-        }
-    }
-    Ok(())
 }
 
 fn worker(options: &Options, name: &str) -> Result<(), Error> {

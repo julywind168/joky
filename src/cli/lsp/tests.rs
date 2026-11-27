@@ -111,6 +111,31 @@ fn lsp_checks_only_invalidated_projects_and_prioritizes_navigation() {
         );
     }
 
+    // A nested manifest changes which files belong to the open library.
+    let nested = root.join("shared/nested");
+    fs::create_dir(&nested).unwrap();
+    let broken = nested.join("extra.jk");
+    fs::write(&broken, "fn broken(").unwrap();
+    let manifest = nested.join("joky.toml");
+    let library = root.join("shared/joky.toml");
+    let mut check_library = |changed: &Path, expect_error: bool| {
+        session
+            .refresh(vec![changed.to_owned()], None, &mut Vec::new())
+            .unwrap();
+        assert_eq!(drain_checks(&mut session), std::slice::from_ref(&library));
+        assert_eq!(
+            session.analyses[&library]
+                .reports
+                .contains_key(Url::from_file_path(&broken).unwrap().as_str()),
+            expect_error
+        );
+    };
+    check_library(&broken, true);
+    fs::write(&manifest, "[package]\nname='nested'").unwrap();
+    check_library(&manifest, false);
+    fs::remove_file(&manifest).unwrap();
+    check_library(&manifest, true);
+
     // Closing the buffer must make both callers see the disk signature again.
     session.documents.remove(&shared_uri);
     session

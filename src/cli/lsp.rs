@@ -612,7 +612,8 @@ impl Session {
                 && !changed.iter().any(|change| {
                     analysis.library_root.as_ref().is_some_and(|root| {
                         change.starts_with(root)
-                            && change.extension().is_some_and(|ext| ext == "jk")
+                            && (change.extension().is_some_and(|ext| ext == "jk")
+                                || change.file_name().is_some_and(|name| name == "joky.toml"))
                     })
                 })
                 && !documents.iter().any(|uri| {

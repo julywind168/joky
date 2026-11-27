@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- `check` 和 `test` 的递归扫描与 `fmt` 一致，遇到带有独立 `joky.toml` 的子目录即跳过。要检查或运行子项目的测试，请直接指定子项目目录。
+
 - `--parallel` 支持普通同步 `main`。结构化子任务可跨 worker 借用 `&shutdown.Controller`，共享停机原因与唤醒通知。
 
 - `run --parallel` 和 `build --parallel` 生成的程序默认按启动时可用的 CPU 并行度创建 task worker，

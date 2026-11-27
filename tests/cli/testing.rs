@@ -111,6 +111,39 @@ fn native_tests_discover_project_sources_once_and_keep_import_tests_local() {
 }
 
 #[test]
+fn nested_manifests_bound_library_checks_and_project_test_discovery() {
+    let work = Workspace::new();
+    work.write("parent/child/joky.toml", "[package]\nname='child'");
+    work.write(
+        "parent/child/deep/value.jk",
+        "pub fn answer() -> Int32 { 42 }\n#test fn child_only() {}",
+    );
+    work.write("parent/child/other_test.jk", "fn broken(");
+    work.write(
+        "parent/main.jk",
+        "import child/deep/value\nfn main() -> Int32 { value.answer() }\n#test fn parent_only() {}",
+    );
+    for manifest in [
+        "[package]\nname='parent'",
+        "[project]\nname='parent'\nentry='main.jk'",
+    ] {
+        work.write("parent/joky.toml", manifest);
+        success(&work.cli(&["check", "parent"]));
+        let list = work.cli(&["test", "--list", "parent"]);
+        success(&list);
+        assert_eq!(list.stdout, b"main::parent_only\n");
+    }
+
+    let child = work.cli(&["check", "parent/child"]);
+    failure(&child, "other_test.jk");
+    work.write("parent/child/other_test.jk", "fn helper() {}");
+    success(&work.cli(&["check", "parent/child"]));
+    let child = work.cli(&["test", "parent/child"]);
+    success(&child);
+    assert!(String::from_utf8_lossy(&child.stdout).contains("test deep/value::child_only ... ok"));
+}
+
+#[test]
 fn native_tests_preflight_bodies_and_exclude_test_entries_from_production() {
     let work = Workspace::new();
     work.write(

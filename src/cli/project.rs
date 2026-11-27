@@ -108,27 +108,42 @@ pub(super) fn format_sources(input: &Path) -> Result<BTreeSet<PathBuf>, Error> {
         let manifest = manifest.canonicalize().map_err(|e| io(&manifest, e))?;
         contained(manifest.parent().unwrap(), source_root, true)?
     };
-    fn collect(directory: &Path, files: &mut BTreeSet<PathBuf>) -> Result<(), Error> {
+    source_files_in(&root, |_| true)
+}
+
+pub(super) fn source_files_in(
+    root: &Path,
+    include: impl Fn(&str) -> bool,
+) -> Result<BTreeSet<PathBuf>, Error> {
+    fn collect(
+        directory: &Path,
+        include: &impl Fn(&str) -> bool,
+        files: &mut BTreeSet<PathBuf>,
+    ) -> Result<(), Error> {
         for entry in fs::read_dir(directory).map_err(|e| io(directory, e))? {
             let entry = entry.map_err(|e| io(directory, e))?;
-            let kind = entry.file_type().map_err(|e| io(&entry.path(), e))?;
+            let path = entry.path();
+            let kind = entry.file_type().map_err(|e| io(&path, e))?;
             let name = entry.file_name();
             let name = name.to_string_lossy();
             if kind.is_dir()
                 && !name.starts_with('.')
                 && name != "target"
                 && name != "dist"
-                && manifest_missing(&entry.path().join(MANIFEST))?
+                && manifest_missing(&path.join(MANIFEST))?
             {
-                collect(&entry.path(), files)?;
-            } else if kind.is_file() && entry.path().extension().is_some_and(|ext| ext == "jk") {
-                files.insert(entry.path());
+                collect(&path, include, files)?;
+            } else if kind.is_file()
+                && path.extension().is_some_and(|ext| ext == "jk")
+                && include(&name)
+            {
+                files.insert(path);
             }
         }
         Ok(())
     }
     let mut files = BTreeSet::new();
-    collect(&root, &mut files)?;
+    collect(root, &include, &mut files)?;
     Ok(files)
 }
 
@@ -316,23 +331,23 @@ impl Project {
         }
     }
 
-    pub fn source_files(&self) -> Result<BTreeSet<PathBuf>, Error> {
-        fn collect(directory: &Path, files: &mut BTreeSet<PathBuf>) -> Result<(), Error> {
-            for entry in fs::read_dir(directory).map_err(|e| io(directory, e))? {
-                let entry = entry.map_err(|e| io(directory, e))?;
-                let kind = entry.file_type().map_err(|e| io(&entry.path(), e))?;
-                let name = entry.file_name();
-                let name = name.to_string_lossy();
-                if kind.is_dir() && !name.starts_with('.') && name != "target" && name != "dist" {
-                    collect(&entry.path(), files)?;
-                } else if kind.is_file() && entry.path().extension().is_some_and(|e| e == "jk") {
-                    files.insert(entry.path());
-                }
+    /// Imported files can reach a test suite without going through the directory scan.
+    pub fn owns_test_source(&self, path: &Path) -> Result<bool, Error> {
+        let Ok(relative) = path.strip_prefix(&self.source_root) else {
+            return Ok(false);
+        };
+        let mut directory = self.source_root.clone();
+        for part in relative.parent().into_iter().flat_map(Path::components) {
+            directory.push(part);
+            if !manifest_missing(&directory.join(MANIFEST))? {
+                return Ok(false);
             }
-            Ok(())
         }
-        let mut files = BTreeSet::new();
-        collect(&self.source_root, &mut files)?;
+        Ok(true)
+    }
+
+    pub fn source_files(&self) -> Result<BTreeSet<PathBuf>, Error> {
+        let files = source_files_in(&self.source_root, |_| true)?;
         if files.is_empty() {
             return Err(cli_argument_error(
                 "Library package contains no .jk source files",
