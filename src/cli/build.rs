@@ -90,6 +90,10 @@ pub(super) fn build(
         )
     })?;
     let mut linker = Command::new("cc");
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if std::env::var_os("MACOSX_DEPLOYMENT_TARGET").is_none() {
+        linker.env("MACOSX_DEPLOYMENT_TARGET", "11.0");
+    }
     linker
         .args(["-std=c11", "-Wall", "-Wextra", "-Werror"])
         .arg(&driver)

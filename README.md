@@ -40,6 +40,7 @@ cargo run -- run examples/hello.jk
 预期输出 `Hello, world!`。首次编译需要下载并构建依赖；后续运行复用缓存。
 该命令使用 Debug 构建，无需先进行 Release 编译。
 已有 CLI 的 `run` / `check` 不调用系统 `cc`，`build` 原生链接需要它。
+在 macOS arm64 上，`joky build` 默认以 macOS 11.0 为最低部署版本；显式设置 `MACOSX_DEPLOYMENT_TARGET` 时使用该值。
 
 ## 安装与产物
 
