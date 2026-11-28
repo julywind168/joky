@@ -20,6 +20,7 @@ use cranelift_module::{FuncId, Linkage, Module};
 use std::collections::HashMap;
 
 pub(super) struct DataRefs<'a> {
+    pub report_sources: Option<(GlobalValue, usize)>,
     pub admitted_targets: Option<&'a HashMap<String, Vec<String>>>,
     pub stack_frames: HashMap<String, GlobalValue>,
     pub stack_protected: bool,
@@ -712,6 +713,12 @@ pub fn declare_helpers<M: Module>(module: &mut M) -> Result<HashMap<String, Func
         ),
         ("__joky_cps_task_inputs_v1", vec![ptr], vec![ptr]),
         ("__joky_cps_task_poll_v1", vec![ptr], vec![types::I32]),
+        (
+            "__joky_isolate_poll_report_v1",
+            vec![ptr, ptr],
+            vec![types::I32],
+        ),
+        ("__joky_isolate_report_v1", vec![ptr, ptr, ptr, ptr], vec![]),
         ("__joky_isolate_poll_v1", vec![ptr, ptr], vec![types::I32]),
         ("__joky_isolate_drain_v1", vec![ptr], vec![types::I64]),
         (
@@ -1383,6 +1390,7 @@ struct ConcurrentContext<'a> {
     result: Option<&'a Slot>,
     kind: ConcurrentKind,
     failure: Option<&'a Slot>,
+    report: Option<&'a Slot>,
     branches: &'a [ConcurrentBranch],
     concurrent_state: u32,
     functions: &'a HashMap<String, FunctionInfo>,
@@ -1478,6 +1486,7 @@ fn lower_concurrent(builder: &mut FunctionBuilder, context: ConcurrentContext<'_
         result,
         kind,
         failure,
+        report,
         branches,
         concurrent_state,
         functions,
@@ -1604,7 +1613,12 @@ fn lower_concurrent(builder: &mut FunctionBuilder, context: ConcurrentContext<'_
         let child = child_at(builder, refs, frame, index, zero, ptr_ty);
         check_call(builder, refs, Some(frame), None);
         let status = if kind == ConcurrentKind::Isolate {
-            let status = helper(builder, refs, "__joky_isolate_poll_v1", &[frame, child]);
+            let poll = if report.is_some() {
+                "__joky_isolate_poll_report_v1"
+            } else {
+                "__joky_isolate_poll_v1"
+            };
+            let status = helper(builder, refs, poll, &[frame, child]);
             check_call(builder, refs, Some(frame), None);
             let caught = builder.ins().icmp_imm_u(IntCC::Equal, status, 2);
             let normal = builder.create_block();
@@ -1693,6 +1707,26 @@ fn lower_concurrent(builder: &mut FunctionBuilder, context: ConcurrentContext<'_
         let drained = builder.create_block();
         builder.ins().brif(waiting, pending, &[], drained, &[]);
         builder.switch_to_block(drained);
+        if let Some(label) = report {
+            let output = builder.create_block();
+            let after = builder.create_block();
+            builder.ins().brif(code, output, &[], after, &[]);
+            builder.switch_to_block(output);
+            let label = load(
+                builder,
+                slots,
+                &label.scalars().find(|s| s.ty.is_owner_lane()).unwrap(),
+            );
+            let (table, len) = data.report_sources.expect("report location table");
+            let table = builder.ins().symbol_value(ptr_ty, table);
+            let len = builder.ins().iconst(ptr_ty, len as i64);
+            builder.ins().call(
+                refs["__joky_isolate_report_v1"],
+                &[frame, label, table, len],
+            );
+            builder.ins().jump(after, &[]);
+            builder.switch_to_block(after);
+        }
         store(builder, slots, failure, code);
         builder
             .ins()
@@ -2925,6 +2959,7 @@ fn lower_ops(
                 slots.write(builder, dst, value);
             }
             Op::Concurrent {
+                report,
                 result,
                 kind,
                 failure,
@@ -2951,6 +2986,7 @@ fn lower_ops(
                         result: result.as_ref(),
                         kind: *kind,
                         failure: failure.as_ref(),
+                        report: report.as_ref(),
                         branches,
                         concurrent_state: *state,
                         functions,

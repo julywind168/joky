@@ -679,7 +679,19 @@ fn resolve_calls(
                 resolve_calls(expr, functions, member_roots, call_forms, &mut block)?;
             }
         }
-        Expr::Isolate { body, .. } | Expr::TaskScope { body, .. } | Expr::Branch { body, .. } => {
+        Expr::Isolate { report, body, .. } => {
+            if let Some(report) = report {
+                resolve_calls(report, functions, member_roots, call_forms, locals)?;
+            }
+            resolve_calls(
+                body,
+                functions,
+                member_roots,
+                call_forms,
+                &mut locals.clone(),
+            )?;
+        }
+        Expr::TaskScope { body, .. } | Expr::Branch { body, .. } => {
             let mut block = locals.clone();
             resolve_calls(body, functions, member_roots, call_forms, &mut block)?;
         }

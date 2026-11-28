@@ -67,8 +67,9 @@ fn highlight(
                 } else if matches!(previous, Some(Struct | Enum | Trait | Type)) || name == "Self" {
                     "type"
                 } else if previous != Some(&Dot)
-                    && (matches!(name.as_str(), "join" | "isolate" | "aliased")
-                        && next == Some(&LBrace)
+                    && (matches!(name.as_str(), "join" | "aliased") && next == Some(&LBrace)
+                        || name == "isolate"
+                            && crate::core::parser::atoms::isolate_block(&tokens[index..])
                         || name == "when"
                             && (matches!(next, Some(StrLit(_)))
                                 || when_block(&tokens[index + 1..])))
@@ -157,7 +158,7 @@ mod tests {
 
     #[test]
     fn documentation_highlighting_restores_code_inside_string_and_sql_interpolation() {
-        let source = "let s = \"hi { /* note */ if true { \"inner {value}\" } else { \"\" } }!\"\nlet q = sql\"SELECT ${value + 1}, {name}\"\njoin { task.join(); isolate {} }";
+        let source = "let s = \"hi { /* note */ if true { \"inner {value}\" } else { \"\" } }!\"\nlet q = sql\"SELECT ${value + 1}, {name}\"\njoin { task.join(); isolate \"request {value}\" {} }";
         let spans = syntax_spans(source).unwrap();
         assert!(spans.windows(2).all(|w| w[0].0.end() <= w[1].0.start()));
         for (text, class) in [

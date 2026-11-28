@@ -28,6 +28,9 @@ pub(crate) unsafe extern "C" fn poll(parent: *mut CpsFrame, child: *mut CpsFrame
         Err(failure) => match isolate::code(&failure) {
             Some(code) => {
                 (*parent).isolated_failure = code;
+                if (*parent).report_isolate {
+                    (*parent).isolated_diagnostic = Some(Box::new(failure));
+                }
                 2
             }
             None => {
@@ -57,6 +60,9 @@ pub(crate) unsafe extern "C" fn drain(parent: *mut CpsFrame) -> u64 {
             Some(code) => {
                 if (*parent).isolated_failure == 0 {
                     (*parent).isolated_failure = code;
+                    if (*parent).report_isolate {
+                        (*parent).isolated_diagnostic = Some(Box::new(failure));
+                    }
                 }
             }
             None => error::record_error(failure),
@@ -70,4 +76,27 @@ pub(crate) unsafe extern "C" fn drain(parent: *mut CpsFrame) -> u64 {
         scope.failure = None;
     }
     (*parent).isolated_failure
+}
+
+/// Same checked frame contract as poll; only this boundary retains a diagnostic.
+#[export_name = "__joky_isolate_poll_report_v1"]
+pub(crate) unsafe extern "C" fn poll_report(parent: *mut CpsFrame, child: *mut CpsFrame) -> i32 {
+    (*parent).report_isolate = true;
+    poll(parent, child)
+}
+
+/// Generated code owns the label and the immutable location table until this call returns.
+#[export_name = "__joky_isolate_report_v1"]
+pub(crate) unsafe extern "C" fn report(
+    parent: *mut CpsFrame,
+    label: *const crate::runtime::buffer::Buffer,
+    table: *const u8,
+    len: usize,
+) {
+    let error = (*parent).isolated_diagnostic.take();
+    let label = crate::runtime::owned_text::borrow(label).unwrap_or("isolate");
+    let table = std::slice::from_raw_parts(table, len);
+    isolate::report(label, error.as_deref(), |span| {
+        isolate::native_location(table, span)
+    });
 }

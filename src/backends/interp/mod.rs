@@ -191,6 +191,7 @@ enum Instruction {
         results: Vec<usize>,
         kind: ConcurrentKind,
         failure: Option<usize>,
+        report: Option<usize>,
         branches: Vec<BytecodeBranch>,
     },
     ConcurrentFinish,
@@ -849,6 +850,7 @@ fn lower_unoptimized(
                 }
             }
             Op::Concurrent {
+                report,
                 failure,
                 kind,
                 branches,
@@ -865,6 +867,7 @@ fn lower_unoptimized(
                     .map_or_else(Vec::new, |s| s.scalars().map(|s| s.index).collect()),
                 kind: *kind,
                 failure: failure.as_ref().map(|s| s.index),
+                report: report.as_ref().map(|s| s.owner_key()),
                 branches: branches
                     .iter()
                     .map(|branch| BytecodeBranch {

@@ -73,6 +73,8 @@ pub struct CpsFrame {
     place_result: Option<ReturnedPlace>,
     concurrent: Option<LocalTaskGroup>,
     isolated_failure: u64,
+    isolated_diagnostic: Option<Box<crate::Error>>,
+    report_isolate: bool,
     concurrent_results: Vec<Option<Box<CpsFrame>>>,
     prepared: Option<task::Prepared>,
     task_polling: bool,
@@ -112,6 +114,8 @@ impl CpsFrame {
             place_result: None,
             concurrent: None,
             isolated_failure: 0,
+            isolated_diagnostic: None,
+            report_isolate: false,
             concurrent_results: Vec::new(),
             prepared: None,
             task_polling: false,
@@ -743,7 +747,7 @@ pub(crate) unsafe extern "C" fn text_argument(child: *mut CpsFrame, index: usize
     (&mut (*child).slots)[index] = view.as_ptr() as usize as u64;
 }
 
-pub(crate) fn symbols() -> [(&'static str, *const u8); 45] {
+pub(crate) fn symbols() -> [(&'static str, *const u8); 47] {
     [
         ("__joky_task_context_v1", protocol::context as *const u8),
         (
@@ -771,6 +775,11 @@ pub(crate) fn symbols() -> [(&'static str, *const u8); 45] {
         ("__joky_cps_task_prepare_v1", task::prepare as *const u8),
         ("__joky_cps_task_inputs_v1", task::inputs as *const u8),
         ("__joky_cps_task_poll_v1", task::poll as *const u8),
+        (
+            "__joky_isolate_poll_report_v1",
+            isolate::poll_report as *const u8,
+        ),
+        ("__joky_isolate_report_v1", isolate::report as *const u8),
         ("__joky_isolate_poll_v1", isolate::poll as *const u8),
         ("__joky_isolate_drain_v1", isolate::drain as *const u8),
         (

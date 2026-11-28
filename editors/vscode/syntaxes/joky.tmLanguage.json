@@ -248,7 +248,7 @@
           "name": "keyword.control.joky"
         },
         {
-          "match": "(?<![.\\p{L}\\p{N}_])\\b(?:join|isolate|aliased)\\b(?=\\s*\\{)",
+          "match": "(?<![.\\p{L}\\p{N}_])\\b(?:(?:join|aliased)\\b(?=\\s*\\{)|isolate\\b(?=\\s*(?:\\{|(?:r#*)?\")))",
           "name": "keyword.control.joky"
         },
         {

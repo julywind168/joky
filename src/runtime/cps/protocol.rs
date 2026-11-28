@@ -106,6 +106,8 @@ pub(crate) unsafe extern "C" fn open(kind: u32, capacity: usize) -> u64 {
         }
         if kind == ScopeKind::Isolate {
             (*frame).isolated_failure = 0;
+            (*frame).isolated_diagnostic = None;
+            (*frame).report_isolate = false;
         }
         let id = crate::runtime::task_scope::fresh_identity()?;
         let charge = crate::runtime::parallel::reserve_current(

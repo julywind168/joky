@@ -1,6 +1,7 @@
 //! Built-in binding registry and runtime ownership tracking.
 pub(crate) mod domain;
 pub(crate) mod output;
+pub(crate) use output::try_stderr;
 pub(crate) mod task;
 pub(crate) mod time;
 mod vm;

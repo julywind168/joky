@@ -65,7 +65,7 @@ impl FunctionPlan {
         types: &TypeRegistry,
         expected: Option<&Type>,
     ) -> Result<Flow, Error> {
-        let Expr::Isolate { body, span } = expr else {
+        let Expr::Isolate { report, body, span } = expr else {
             unreachable!()
         };
         if !suspends {
@@ -75,6 +75,28 @@ impl FunctionPlan {
                 "isolate must be inside an @suspends function",
             ));
         }
+        let report = if let Some(label) = report {
+            match self.expr_expected(
+                label,
+                vars,
+                functions,
+                suspends,
+                types,
+                Some(&Type::String),
+            )? {
+                Flow::Value(Some(slot)) if slot.ty == Type::String => Some(slot),
+                Flow::Diverged => return Ok(Flow::Diverged),
+                _ => {
+                    return Err(type_error(
+                        &label.span(),
+                        ErrorCode::TypeMismatch,
+                        "Expected an isolate diagnostic label of type String",
+                    ))
+                }
+            }
+        } else {
+            None
+        };
         exits(body, 0)?;
         let ret = expected
             .and_then(|ty| match ty {
@@ -136,6 +158,7 @@ impl FunctionPlan {
             result: result.clone(),
             kind: ConcurrentKind::Isolate,
             failure: Some(failure.clone()),
+            report: report.clone(),
             branches: vec![ConcurrentBranch {
                 name,
                 args,
@@ -147,6 +170,9 @@ impl FunctionPlan {
             state,
         });
         self.emit(Op::ConcurrentFinish);
+        if let Some(label) = report {
+            self.emit(Op::Buffer(BufferOp::End(label)));
+        }
         let mut local = vars.clone();
         local.insert(
             "$isolate.value".into(),

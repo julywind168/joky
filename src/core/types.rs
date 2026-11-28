@@ -1452,12 +1452,15 @@ pub(crate) fn resolve_pattern_heads(
                         pending.push(&mut arm.body);
                     }
                 }
+                Expr::Isolate { report, body, .. } => {
+                    pending.extend(report.as_deref_mut());
+                    pending.push(body);
+                }
                 Expr::Let { value, .. }
                 | Expr::Var { value, .. }
                 | Expr::Assign { value, .. }
                 | Expr::Spread { value, .. }
                 | Expr::Unary { operand: value, .. }
-                | Expr::Isolate { body: value, .. }
                 | Expr::TaskScope { body: value, .. }
                 | Expr::Branch { body: value, .. } => pending.push(value.as_mut()),
                 Expr::While {
@@ -1806,7 +1809,13 @@ pub(crate) fn map_syntax(
                 map_syntax(expr, map, substitutions)?;
             }
         }
-        Expr::Isolate { body, .. } | Expr::TaskScope { body, .. } | Expr::Branch { body, .. } => {
+        Expr::Isolate { report, body, .. } => {
+            if let Some(report) = report {
+                map_syntax(report, map, substitutions)?;
+            }
+            map_syntax(body, map, substitutions)?;
+        }
+        Expr::TaskScope { body, .. } | Expr::Branch { body, .. } => {
             map_syntax(body, map, substitutions)?;
         }
         Expr::Literal {

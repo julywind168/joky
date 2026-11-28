@@ -234,9 +234,11 @@ pub(super) fn borrowed_names(body: &Expr) -> BorrowedLocals {
             | Expr::Block { exprs, .. }
             | Expr::Graph { exprs, .. }
             | Expr::Sequence { exprs, .. } => pending.extend(exprs),
-            Expr::Isolate { body, .. }
-            | Expr::TaskScope { body, .. }
-            | Expr::Branch { body, .. } => pending.push(body),
+            Expr::Isolate { report, body, .. } => {
+                pending.extend(report.as_deref());
+                pending.push(body);
+            }
+            Expr::TaskScope { body, .. } | Expr::Branch { body, .. } => pending.push(body),
             Expr::Literal { .. }
             | Expr::Ident { .. }
             | Expr::GenericName(_)

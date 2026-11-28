@@ -6604,6 +6604,9 @@ fn work(a: Int32, b: Int32) @suspends {
   `break`／`continue` 只能指向区内循环；内部独立 branch 或函数仍使用自己的控制流规则。
 - `task.Failure` 是无载荷枚举：`Runtime`、`ResourceLimit`、`Host`、`Io`、`InvalidState`、
   `InvalidArgument`、`Other`。构造失败分类无需 arena 分配；首版不携带动态错误消息或调用栈。
+- `isolate "connection {id}" { body }` 额外把捕获的首个错误写到标准错误。标签是普通字符串字面量或插值字符串，在进入隔离区前求值一次。
+  子树清理完毕后输出一条带标签的诊断，含原始消息、可用的源码文件、行号和字节范围。独立 AOT 程序也能在源码文件移走后定位。
+  返回类型仍为 `Result<T, task.Failure>`。成功、业务返回的 `Err` 和普通无标签隔离区均不自动输出。诊断写入失败仍交付原分类。
 - 外部取消（包括父任务取消、race 落败）继续向内传播，不返回可被业务吞掉的 `Err`。
   观察到的 ABI 违规也不恢复。进程级故障不在语言失败隔离范围内。
 - 业务返回 `Result.Err` 是正常值，因此得到 `Ok(Err(...))`；不隐式展开嵌套 Result。

@@ -272,12 +272,13 @@ pub enum Expr {
         branches: Vec<Expr>,
         span: Span,
     },
-    /// A sequential task scope: the body runs inline and may register child
-    /// tasks with `branch`; the scope completes after the body and all children.
+    /// Recover a child failure after draining the subtree; optionally report it with a label.
     Isolate {
+        report: Option<Box<Expr>>,
         body: Box<Expr>,
         span: Span,
     },
+    /// A sequential scope completes after its body and all registered children.
     TaskScope {
         body: Box<Expr>,
         span: Span,
@@ -627,7 +628,7 @@ impl Expr {
                 branches,
                 span,
             },
-            Self::Isolate { body, .. } => Self::Isolate { body, span },
+            Self::Isolate { report, body, .. } => Self::Isolate { report, body, span },
             Self::TaskScope { body, .. } => Self::TaskScope { body, span },
             Self::Branch { body, .. } => Self::Branch { body, span },
         }
@@ -1610,9 +1611,13 @@ impl Expr {
             | Expr::Spread { value, .. }
             | Expr::Unary { operand: value, .. }
             | Expr::Field { base: value, .. }
-            | Expr::Isolate { body: value, .. }
             | Expr::TaskScope { body: value, .. }
             | Expr::Branch { body: value, .. } => vec![value],
+            Expr::Isolate { report, body, .. } => report
+                .iter()
+                .map(Box::as_ref)
+                .chain(std::iter::once(body.as_ref()))
+                .collect(),
             Expr::Return { value, .. } => value.iter().map(Box::as_ref).collect(),
             Expr::Index {
                 base: lhs,

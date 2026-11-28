@@ -1,6 +1,21 @@
 //! Atoms syntax.
 use super::*;
 
+pub(super) fn isolate_block(tokens: &[Token]) -> bool {
+    match tokens {
+        [_, next, ..] if next.kind == TokenKind::LBrace => true,
+        [keyword, label, block, ..] => {
+            keyword.line == label.line
+                && matches!(
+                    label.kind,
+                    TokenKind::StrLit(_) | TokenKind::Interpolated(_)
+                )
+                && block.kind == TokenKind::LBrace
+        }
+        _ => false,
+    }
+}
+
 impl Parser<'_> {
     fn parse_concurrent(&mut self, kind: ConcurrentKind) -> Result<Expr, Diagnostic> {
         let start = self.peek_span().start();
@@ -134,15 +149,17 @@ impl Parser<'_> {
                 self.parse_concurrent(ConcurrentKind::Join)
             }
             TokenKind::Ident(name)
-                if name == "isolate"
-                    && self
-                        .tokens
-                        .get(self.pos + 1)
-                        .is_some_and(|t| t.kind == TokenKind::LBrace) =>
+                if name == "isolate" && isolate_block(&self.tokens[self.pos..]) =>
             {
                 self.advance();
+                let report = if self.peek() == &TokenKind::LBrace {
+                    None
+                } else {
+                    Some(Box::new(self.parse_atom()?))
+                };
                 let body = self.parse_block()?;
                 Ok(Expr::Isolate {
+                    report,
                     body: Box::new(body),
                     span: self.span(start, self.last_span.end()),
                 })

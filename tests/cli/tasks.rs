@@ -788,3 +788,53 @@ fn migration_sessions_run_in_one_standalone_aot_binary() {
         );
     }
 }
+
+#[test]
+#[cfg(unix)]
+fn labeled_isolate_reports_the_original_error_once_after_recovery() {
+    let work = Workspace::new();
+    work.write("lib.jk", "pub fn divide(x: Int32) -> Int32 {\n    42 / x\n}\npub fn crash() { panic(\"broken invariant\") }");
+    work.write("report.jk", r#"import lib
+import joky/task
+fn waiting() @suspends -> Int32 {
+    let stopped = isolate "cancelled" { task.sleep(100s); 1 }
+    stopped.unwrap()
+}
+fn main() @suspends {
+    assert(race { waiting(), { task.yield_now(); 7 } } == 7, "winner")
+    let id = 7
+    let a: Result<Int32, task.Failure> = isolate "connection {id}" { task.yield_now(); lib.divide(0) }
+    assert(match a { Err(Runtime) => true, _ => false }, "category")
+    let b = isolate "outer" { isolate "inner" { lib.crash() } }
+    assert(b.unwrap().is_err(), "nested boundary")
+    let quiet = isolate { lib.divide(0) }
+    assert(quiet.is_err(), "plain boundary")
+    let business: Result<Result<Int32, Int32>, task.Failure> = isolate "business" { Err(9) }
+    println(business.unwrap().unwrap_or(42))
+}"#);
+    let check = |output: std::process::Output| {
+        success(&output);
+        assert_eq!(output.stdout, b"42\n");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        let lines: Vec<_> = stderr.lines().collect();
+        assert_eq!(lines.len(), 2, "{stderr}");
+        for (line, prefix, location) in [
+            (
+                lines[0],
+                "connection 7: Division by zero at ",
+                "lib.jk:2 (bytes ",
+            ),
+            (lines[1], "inner: broken invariant at ", "lib.jk:4 (bytes "),
+        ] {
+            assert!(
+                line.starts_with(prefix) && line.contains(location),
+                "{line}"
+            );
+        }
+    };
+    check(work.cli(&["run", "report.jk"]));
+    check(work.cli(&["run", "--interpreter", "report.jk"]));
+    success(&work.cli(&["build", "report.jk", "--task-workers", "2"]));
+    std::fs::remove_file(work.path().join("lib.jk")).unwrap();
+    check(Command::new(work.path().join("report")).output().unwrap());
+}

@@ -545,6 +545,7 @@ pub(super) struct Execution {
     cooperative_yield: bool,
     isolated_recovery: bool,
     isolated_drain: Option<(usize, usize, u64)>,
+    isolated_diagnostic: Option<(usize, usize, Box<Error>)>,
     round_child: Option<usize>,
     arena: crate::runtime::arena::Arena,
 }
@@ -576,6 +577,7 @@ impl Execution {
             cooperative_yield: false,
             isolated_recovery: false,
             isolated_drain: None,
+            isolated_diagnostic: None,
             round_child: None,
             arena: crate::runtime::arena::Arena::default(),
         }
@@ -655,6 +657,19 @@ impl Execution {
                 {
                     group.stop(None);
                 }
+                let frame = self.frame_mut(parent);
+                if let Instruction::Concurrent {
+                    report: Some(label),
+                    ..
+                } = frame.function.code[frame.pc]
+                {
+                    if error.span().is_none() {
+                        if let Activation::User(frame) = &self.node(self.current).activation {
+                            error = error.with_span(frame.trace().span);
+                        }
+                    }
+                    self.isolated_diagnostic = Some((parent, label, Box::new(error)));
+                }
                 self.isolated_drain = Some((parent, slot, code));
                 self.current = parent;
                 return self.finish_isolate();
@@ -724,6 +739,7 @@ impl Execution {
         self.current = parent;
         if let Err(cleanup) = cleanup {
             if crate::runtime::isolate::code(&cleanup).is_none() {
+                self.isolated_diagnostic = None;
                 return self.fail(cleanup);
             }
         }
@@ -1859,6 +1875,18 @@ impl Execution {
                 self.poll_inner(module)
             };
             if self.isolated_recovery {
+                if let Some((parent, label, error)) = self.isolated_diagnostic.take() {
+                    let Value::Reference(owner) = self.frame_mut(parent).slots[label] else {
+                        unreachable!("isolate label owner")
+                    };
+                    // The parent owns the label across the drain barrier.
+                    let label = unsafe { crate::runtime::owned_text::borrow(owner.cast()) }
+                        .unwrap_or("isolate");
+                    crate::runtime::isolate::report(label, Some(&error), |span| {
+                        let file = module.sources.get(span.source_id())?;
+                        Some((file.name(), span.line_column(file.text()).0))
+                    });
+                }
                 continue;
             }
             return match result {

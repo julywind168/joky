@@ -1216,7 +1216,7 @@ Condition    = "let", Pattern, "=", NonSequence | NonSequence ;
 Concurrent   = ("join" | "race"), "{", Branch, { BracedSep, Branch }, [ "," ], "}" ;
 Branch       = NonSequence ;
 TaskScope    = "scope", Block ;
-Isolate      = "isolate", Block ;
+Isolate      = "isolate", [ StringLiteral ], Block ;
 TaskBranch   = "branch", Block ;
 Match        = "match", NonSequence, "{", [ MatchArm, { BracedSep, MatchArm }, [ "," ] ], "}" ;
 MatchArm     = Pattern, [ "if", NonSequence ], "=>", Expression ;

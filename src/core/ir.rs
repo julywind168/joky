@@ -457,6 +457,7 @@ pub(crate) enum Op {
         result: Option<Slot>,
         kind: ConcurrentKind,
         failure: Option<Slot>,
+        report: Option<Slot>,
         branches: Vec<ConcurrentBranch>,
         state: u32,
     },
@@ -643,6 +644,7 @@ pub(crate) struct NestedTask {
 }
 
 pub(crate) struct ModulePlan {
+    pub sources: std::sync::Arc<crate::SourceMap>,
     pub functions: HashMap<String, FunctionInfo>,
     pub bodies: HashMap<String, FunctionPlan>,
 }
@@ -1040,6 +1042,7 @@ impl ModulePlan {
                     FunctionPlan::new(f, &functions, &local, &nominals, generics, 0)?;
                 }
                 return Ok(Self {
+                    sources: module.sources.clone(),
                     functions,
                     bodies: HashMap::new(),
                 });
@@ -1315,7 +1318,11 @@ impl ModulePlan {
             }
             info.frame_slots = body.slot_count;
         }
-        Ok(Self { functions, bodies })
+        Ok(Self {
+            sources: module.sources.clone(),
+            functions,
+            bodies,
+        })
     }
 }
 

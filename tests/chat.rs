@@ -6,7 +6,7 @@ mod runtime;
 mod scratch;
 
 use std::{
-    io::{BufRead, BufReader, Read, Write},
+    io::{BufRead, BufReader, Write},
     net::{Shutdown, TcpStream},
     process::{Child, Command, Stdio},
     sync::mpsc,
@@ -173,8 +173,10 @@ impl Peer {
             .set_read_timeout(Some(Duration::from_secs(10)))
             .unwrap();
     }
+    #[track_caller]
     fn closed(&mut self) {
-        assert_eq!(self.0.read(&mut [0]).unwrap(), 0);
+        let mut line = String::new();
+        assert_eq!(self.0.read_line(&mut line).unwrap(), 0, "{line:?}");
     }
 }
 
@@ -430,8 +432,21 @@ fn conversation(
     admin.closed();
     alice.closed();
     carol.closed();
-    for peer in &mut peers {
-        peer.closed();
+    // Each connection seals its own queue. A peer can receive departures
+    // from the same room before its queue seals, including during shutdown.
+    for (own_id, peer) in (20u64..).zip(&mut peers) {
+        let mut departures: std::collections::HashSet<_> = (20..20 + members)
+            .filter(|id| *id != own_id)
+            .map(|id| format!("left wide {id}\n"))
+            .collect();
+        let mut line = String::new();
+        while peer.0.read_line(&mut line).unwrap() != 0 {
+            assert!(
+                departures.remove(&line),
+                "unexpected shutdown output: {line:?}"
+            );
+            line.clear();
+        }
     }
 }
 
@@ -573,6 +588,15 @@ fn chat_matrix(parallel: bool) {
                 &logic,
             );
             server.expect_shutdown();
+            let log = std::fs::read_to_string(&server.log).unwrap();
+            let line = logic
+                .lines()
+                .position(|line| line.contains("let bad = 1 / 0"))
+                .unwrap()
+                + 1;
+            let expected =
+                format!("connection 6: Division by zero at script/main.jk:{line} (bytes ");
+            assert_eq!(log.matches(&expected).count(), 1, "{log}");
             assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
             assert!(TcpStream::connect(("127.0.0.1", admin_port)).is_err());
         }

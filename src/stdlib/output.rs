@@ -3,6 +3,12 @@ use crate::{Error, ErrorCode, ErrorPhase};
 use std::io::Write;
 mod log;
 
+/// Serialize a best-effort diagnostic with language stderr and its capture service.
+pub(crate) fn try_stderr(text: &str) -> std::io::Result<()> {
+    let _lock = std::io::stderr().lock();
+    crate::runtime::fs::write_output(true, text, || log::write_log(text.as_bytes()))
+}
+
 pub(super) fn bindings() -> [crate::modules::NativeBinding; 3] {
     use crate::core::builtins::*;
     [
@@ -72,8 +78,7 @@ unsafe fn write(text: *const u8, stderr: bool, recover_io: bool) -> i32 {
             })
         }
         let result = if recover_io {
-            let _lock = std::io::stderr().lock();
-            crate::runtime::fs::write_output(true, text, || log::write_log(text.as_bytes()))
+            try_stderr(text)
         } else if stderr {
             emit(std::io::stderr().lock(), text, true)
         } else {

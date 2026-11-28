@@ -399,9 +399,15 @@ fn free_captures(body: &Expr, vars: &HashMap<String, Binding>) -> Vec<(String, T
                 walk.capture(name, scopes);
                 visit(value, scopes, walk);
             }
-            Expr::Isolate { body, .. }
-            | Expr::TaskScope { body, .. }
-            | Expr::Branch { body, .. } => {
+            Expr::Isolate { report, body, .. } => {
+                if let Some(report) = report {
+                    visit(report, scopes, walk);
+                }
+                scopes.push(Default::default());
+                visit(body, scopes, walk);
+                scopes.pop();
+            }
+            Expr::TaskScope { body, .. } | Expr::Branch { body, .. } => {
                 scopes.push(std::collections::HashSet::new());
                 visit(body, scopes, walk);
                 scopes.pop();

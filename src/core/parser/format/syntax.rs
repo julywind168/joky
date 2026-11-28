@@ -218,7 +218,7 @@ impl Syntax {
                         }
                     }
                     Expr::While { body, span, .. }
-                    | Expr::Isolate { body, span }
+                    | Expr::Isolate { body, span, .. }
                     | Expr::TaskScope { body, span }
                     | Expr::Branch { body, span } => syntax.anchor(body, *span),
                     Expr::AnonymousFunction(f) => syntax.anchor(&f.body, f.span),

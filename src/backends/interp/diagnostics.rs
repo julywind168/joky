@@ -104,6 +104,7 @@ fn describe(instruction: &Instruction) -> String {
             result,
             results,
             failure,
+            report,
         } => {
             let name = match kind {
                 ConcurrentKind::Race => "Race",
@@ -114,7 +115,11 @@ fn describe(instruction: &Instruction) -> String {
                 "{name} {} branches -> {result:?} {results:?}",
                 branches.len()
             );
-            failure.map_or(output.clone(), |slot| format!("{output} failure={slot}"))
+            let output = failure.map_or(output.clone(), |slot| format!("{output} failure={slot}"));
+            match report {
+                Some(label) => format!("{output} report={label}"),
+                None => output,
+            }
         }
         Instruction::ConcurrentFinish => "ConcurrentFinish".into(),
         Instruction::TaskScopeEnter => "TaskScopeEnter".into(),

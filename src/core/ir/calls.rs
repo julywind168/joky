@@ -925,6 +925,7 @@ impl FunctionPlan {
             result: result.clone(),
             kind: *kind,
             failure: None,
+            report: None,
             branches: planned,
             state,
         });

@@ -93,6 +93,41 @@ pub(crate) fn compile<M: Module>(
             }
         }
     }
+    let report_sources = if reachable
+        .iter()
+        .filter_map(|name| plan.bodies.get(name))
+        .any(|body| {
+            body.ops.iter().any(|op| {
+                matches!(
+                    op,
+                    Op::Concurrent {
+                        report: Some(_),
+                        ..
+                    }
+                )
+            })
+        }) {
+        let ids: HashSet<_> = reachable
+            .iter()
+            .filter_map(|name| plan.bodies.get(name))
+            .flat_map(|body| body.ops.iter_spanned().map(|(_, span)| span.source_id()))
+            .collect();
+        let bytes = crate::runtime::isolate::location_table(
+            plan.sources.files().filter(|file| ids.contains(&file.id())),
+        );
+        let len = bytes.len();
+        let mut data = DataDescription::new();
+        data.define(bytes.into_boxed_slice());
+        let id = module
+            .declare_anonymous_data(false, false)
+            .map_err(|e| compile_error(e.to_string()))?;
+        module
+            .define_data(id, &data)
+            .map_err(|e| compile_error(e.to_string()))?;
+        Some((id, len))
+    } else {
+        None
+    };
     let admission = if strict_native_stack {
         if !stack::enabled(module) {
             return Err(compile_error(
@@ -608,6 +643,8 @@ pub(crate) fn compile<M: Module>(
                 );
             }
             let data = lower::DataRefs {
+                report_sources: report_sources
+                    .map(|(id, len)| (module.declare_data_in_func(id, builder.func), len)),
                 admitted_targets: admission.as_ref(),
                 stack_frames: stack_frames
                     .iter()

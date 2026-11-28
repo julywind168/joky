@@ -286,7 +286,12 @@ fn visit_reads(instruction: &mut Instruction, mut visit: impl FnMut(&mut usize))
                 visit(slot);
             }
         }
-        Instruction::Concurrent { branches, .. } => {
+        Instruction::Concurrent {
+            branches, report, ..
+        } => {
+            if let Some(slot) = report {
+                visit(slot);
+            }
             for branch in branches {
                 if let Some(slot) = &mut branch.indirect {
                     visit(slot);

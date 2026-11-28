@@ -22,33 +22,33 @@ impl session.Handler for ClientHandler {
     fn on_message(&self, text: String) @suspends @noescape -> Bool {
         let script = &self.script
         let call = Call { host: self.client.host, id: self.client.id, line: text }
-        script.entries.dispatch.try_call(&script.vm, call).unwrap_or(false)
+        script.entries.dispatch.call(&script.vm, call)
     }
-    fn on_close(&self) @suspends @noescape {
-        let script = &self.script
-        let _ = script.entries.forget.try_call(&script.vm, self.client)
-    }
+    // The connection owner also forgets the client when a script callback fails.
+    fn on_close(&self) @suspends @noescape {}
 }
 
 // Normal exit runs membership cleanup; deadline cancellation releases outer owners.
 fn connection(script: Script, host: Host, id: UInt64, stream: TcpStream, permit: admission.Permit, stop: shutdown.Controller) @suspends {
-    let owners = domain.directory(1)
-    let connection = session.create(host.config.connection)
     let client = Client { host, id }
-    let account = AccountInit { host, owners: owners.handle(), id, output: connection.output() }
-    let initialized = script.entries.init_account.try_call(&script.vm, account).is_ok()
     let handler = ClientHandler { script, client }
-    if initialized {
-        if let Err(error) = session.run_draining(connection, stream, host.config.input, &handler, &stop) {
+    let handler_ref = &handler
+    // The shared account route stays valid until forget removes the member.
+    let owners = domain.directory(1)
+    let directory = owners.handle()
+    let _ = isolate "connection {id}" {
+        let connection = session.create(host.config.connection)
+        let account = AccountInit { host, owners: directory, id, output: connection.output() }
+        handler_ref.script.entries.init_account.call(&handler_ref.script.vm, account)
+        if let Err(error) = session.run_draining(connection, stream, host.config.input, handler_ref, &stop) {
             match error {
                 Read(error) => eprintln("connection {id}: read: {error}"),
                 Write(error) => eprintln("connection {id}: write: {error}"),
                 ReadAndWrite((read, write)) => eprintln("connection {id}: read: {read}; write: {write}")
             }
         }
-    } else {
-        handler.on_close()
     }
+    handler.script.entries.forget.call(&handler.script.vm, client)
     permit.release()
 }
 // Each connection runs in its own failure boundary; one failing client never stops the rest.
@@ -66,9 +66,7 @@ fn serve(script: &Script, host: Host, var listener: TcpListener, stop: &shutdown
             let copy = Script { vm: script.vm.share(), entries: script.entries.clone() }
             let connection_stop = stop.share()
             branch {
-                if let Err(failure) = isolate { connection(copy, host, id, stream, permit, connection_stop) } {
-                    eprintln("connection {id}: {failure}")
-                }
+                let _ = isolate "connection {id}" { connection(copy, host, id, stream, permit, connection_stop) }
             }
         }
         admission.close();
