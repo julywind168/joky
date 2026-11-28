@@ -594,6 +594,62 @@ fn validate_expression<'a>(
     Ok(string_bytes)
 }
 
+/// Only inspect instructions emitted for the divisor itself. A caller, a local
+/// read or a control-flow edge can supply a runtime value to the same slot.
+pub(super) fn check_divisor(op: &BinOp, rhs: &Slot, ops: &[Op], span: Span) -> Result<(), Error> {
+    if !matches!(op, BinOp::Div | BinOp::Rem) || rhs.ty.integer().is_none() {
+        return Ok(());
+    }
+    let value = match ops {
+        [] => return Ok(()),
+        [Op::Literal(dst, value)] if dst.index == rhs.index => Some(value.clone()),
+        _ => known_integer(ops, rhs, span),
+    };
+    if matches!(
+        value,
+        Some(
+            Constant::Int8(0)
+                | Constant::Int16(0)
+                | Constant::Int32(0)
+                | Constant::Int64(0)
+                | Constant::UInt8(0)
+                | Constant::UInt16(0)
+                | Constant::UInt32(0)
+                | Constant::UInt64(0)
+        )
+    ) {
+        return Err(type_error(
+            &span,
+            ErrorCode::InvalidState,
+            crate::core::integer::IntegerTrap::DivisionByZero.message(),
+        ));
+    }
+    Ok(())
+}
+
+fn known_integer(ops: &[Op], result: &Slot, span: Span) -> Option<Constant> {
+    let mut values = HashMap::<usize, Constant>::new();
+    for op in ops {
+        let (dst, value) = match op {
+            Op::Literal(dst, value) if dst.ty.integer().is_some() => (dst, value.clone()),
+            Op::Copy(dst, src) => (dst, values.get(&src.index)?.clone()),
+            Op::Convert(dst, src) if dst.ty.integer().is_some() => {
+                (dst, convert(values.get(&src.index)?, &dst.ty))
+            }
+            Op::Unary(dst, op, src) if dst.ty.integer().is_some() => {
+                (dst, unary(op, values.get(&src.index)?))
+            }
+            Op::Binary(dst, op, lhs, rhs) if dst.ty.integer().is_some() => (
+                dst,
+                binary(op, values.get(&lhs.index)?, values.get(&rhs.index)?, span).ok()?,
+            ),
+            _ => return None,
+        };
+        values.insert(dst.index, value);
+    }
+    values.remove(&result.index)
+}
+
 fn convert(value: &Constant, ty: &Type) -> Constant {
     if ty.is_float() {
         macro_rules! cast {

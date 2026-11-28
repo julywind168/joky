@@ -195,7 +195,7 @@ fn failing_construction() -> Int32 {
     left.id + right.id
 }
 fn failing_rhs_keeps_bindings_out() -> Int32 {
-    let Point { x, y } = { record_drop(8); point(1 / 0, 2) }
+    let Point { x, y } = { record_drop(8); point(divide_by(0), 2) }
     x + y
 }
 fn cancellation_inner() @suspends -> Int32 {
@@ -287,3 +287,5 @@ fn update_cancellation_flow() @suspends -> Int32 {
     assert(row.values[0] == "a" && row.tag == 2, "Owned place survives update suspension")
     updated.tag
 }
+
+fn divide_by(divisor: Int32) -> Int32 { 1 / divisor }

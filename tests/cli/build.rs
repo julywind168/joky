@@ -217,7 +217,7 @@ fn installed_compiler_finds_its_runtime_without_repository_paths() {
     success(&output);
     work.write(
         "division.jk",
-        "fn divide() -> Int32 { 7 / 0 } fn main() -> Int32 { divide() }",
+        "fn divide(n: Int32) -> Int32 { 7 / n } fn main() -> Int32 { divide(0) }",
     );
     let output = Command::new(bin.join("joky"))
         .current_dir(work.path())

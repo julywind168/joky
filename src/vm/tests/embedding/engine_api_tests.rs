@@ -146,7 +146,7 @@ fn scalar_call_adapters_preserve_width_arity_and_failure_checks() {
             fn mixed(x: Float64, y: Int32) -> Float64 { x - float64(y) }
             fn reversed(x: Int32, y: Float64) -> Float64 { float64(x) - y }
             fn triple(x: Float64, y: Float64, z: Float64) -> Float64 { x - y - z }
-            fn failure(x: Int64) -> Int64 { x / 0 }
+            fn failure(x: Int64) -> Int64 { 1 / x }
             fn pending(x: UInt64) @suspends -> UInt64 { x }
             fn negative_zero(x: Float64) @suspends -> Float64 { x }
         "#,
@@ -164,7 +164,7 @@ fn scalar_call_adapters_preserve_width_arity_and_failure_checks() {
         assert_eq!(vm.call_float64_i32_f64("reversed", 4, 2.5).unwrap(), 1.5);
         assert_eq!(vm.call_float64_3("triple", 9.5, 2.0, 3.0).unwrap(), 4.5);
         assert_eq!(
-            vm.call_int64_1("failure", 7).unwrap_err().code(),
+            vm.call_int64_1("failure", 0).unwrap_err().code(),
             ErrorCode::RuntimeError,
         );
         assert_eq!(vm.call_int64_1("wide", i64::MAX).unwrap(), i64::MAX);

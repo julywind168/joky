@@ -9,7 +9,7 @@ const OWNERS: &str = r#"
     }
     fn root(text: String) @suspends -> String { race { pair(text), pair("other winner") } }
     fn consume(text: String) { }
-    fn bad(text: String) @suspends -> String { consume(text); task.yield_now(); 1 / 0; "bad" }
+    fn bad(text: String) @suspends -> String { let n = text.byte_length(); consume(text); task.yield_now(); 1 / (n - n); "bad" }
     fn failed(text: String) @suspends -> String { let (a, b) = join { bad(text), pair("loser") }; a }
     fn parked(text: String) @suspends -> String { task.sleep(60s); text }
     fn cancelled(text: String) @suspends -> String { scope { branch { consume(pair("child")) } }; parked(text) }
@@ -92,8 +92,8 @@ fn task_pool_child_failure_preserves_source_after_vm_retirement() {
         vm.load_named_source(
             "parallel-error.jk",
             r#"
-            fn bad() @suspends { 1 / 0; }
-            fn root() @suspends { scope { branch { bad() } } }
+            fn bad(n: Int32) @suspends { 1 / n; }
+            fn root() @suspends { scope { branch { bad(0) } } }
         "#,
         )
         .unwrap();

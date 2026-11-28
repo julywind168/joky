@@ -2216,6 +2216,7 @@ impl FunctionPlan {
         old: Option<Slot>,
         value: Option<Slot>,
         span: &Span,
+        rhs: (usize, Span),
     ) -> Result<Option<Slot>, Error> {
         let Some(op) = op else { return Ok(value) };
         let left = old.unwrap();
@@ -2226,6 +2227,7 @@ impl FunctionPlan {
                 "Compound assignment operands must have the same type",
             )
         })?;
+        constants::check_divisor(op, &right, &self.ops[rhs.0..], rhs.1)?;
         let dst = self.slot(left.ty.clone())?;
         self.emit(Op::Binary(dst.clone(), op.clone(), left, right));
         Ok(Some(dst))
@@ -2407,7 +2409,9 @@ impl FunctionPlan {
                     }
                     Literal::UInt64(n) => (Type::UInt64, Constant::UInt64(*n)),
                     Literal::ConstParameter(_) if self.generics.borrow().checking => {
-                        (Type::UInt64, Constant::UInt64(0))
+                        // Rigid templates have a type here, but only a
+                        // specialization can supply the parameter's value.
+                        return Ok(Flow::Value(Some(self.slot(Type::UInt64)?)));
                     }
                     Literal::ConstParameter(_) => {
                         return Err(type_error(
@@ -2638,6 +2642,7 @@ impl FunctionPlan {
                     place.clone().map(|reference| (reference, vec![])),
                     span,
                 )?;
+                let rhs = (self.ops.len(), value.span());
                 let Flow::Value(value) = self.expr_expected(
                     value,
                     vars,
@@ -2649,7 +2654,7 @@ impl FunctionPlan {
                 else {
                     return Ok(Flow::Diverged);
                 };
-                let value = self.compound_value(op, old, value, span)?;
+                let value = self.compound_value(op, old, value, span, rhs)?;
                 if slot_type(&binding.slot) != slot_type(&value) {
                     return Err(type_error(
                         span,
@@ -2909,6 +2914,7 @@ impl FunctionPlan {
                 } else {
                     Some(&left.ty)
                 };
+                let rhs_start = self.ops.len();
                 let Flow::Value(right) =
                     self.expr_expected(rhs, vars, functions, suspends, types, rhs_context)?
                 else {
@@ -2927,6 +2933,7 @@ impl FunctionPlan {
                         ),
                     ));
                 }
+                constants::check_divisor(op, &right, &self.ops[rhs_start..], rhs.span())?;
                 let dst = self.slot(if op.is_comparison() {
                     Type::Bool
                 } else {

@@ -188,13 +188,14 @@ fn handled_nested_division_does_not_poison_outer_or_later_calls() {
                 import joky/vm
                 fn handled() -> Int32 {{
                     let child = {nested}()
-                    {{ let vm_text = "fn bad() -> Int32 {{{{ 7 / 0 }}}}"; vm.load_source(child, &vm_text) }}
+                    {{ let vm_text = "fn divide(n: Int32) -> Int32 {{{{ 7 / n }}}} fn bad() -> Int32 {{{{ divide(0) }}}}"; vm.load_source(child, &vm_text) }}
                     {{ let vm_text = "bad"; vm.call_int32_0(child, &vm_text) }}
                     let failed = vm.error_code()
                     vm.close(child)
                     failed + 41
                 }}
-                fn bad() -> Int32 {{ 8 / 0 }}
+                fn divide(n: Int32) -> Int32 {{ 8 / n }}
+                fn bad() -> Int32 {{ divide(0) }}
             "#
             );
             unsafe {
@@ -539,11 +540,11 @@ fn script_flat_bridge_checks_contract_before_running_target() {
     use crate::runtime::executor::{HostExecutor, TaskGroup};
     for mode in [VmMode::Jit, VmMode::Interpreter] {
         for target in [
-            "fn work(n:UInt32) @suspends ->Int32 { 1/0 }",
-            "fn work(n:Int32) @suspends ->UInt32 { let fail=1/0; 0 }",
-            "fn work(n:Int32) ->Int32 { 1/0 }",
-            "fn work(n:Int32, other:Int32) @suspends ->Int32 { 1/0 }",
-            "struct Message { other:Int32 } fn work(n:Message) @suspends ->Message { let fail=1/0; n }",
+            "fn work(n:UInt32) @suspends ->Int32 { 1 / int32(n - n) }",
+            "fn work(n:Int32) @suspends ->UInt32 { let fail = 1 / (n - n); 0 }",
+            "fn work(n:Int32) ->Int32 { 1 / (n - n) }",
+            "fn work(n:Int32, other:Int32) @suspends ->Int32 { 1 / (n - n) }",
+            "struct Message { other:Int32 } fn work(n:Message) @suspends ->Message { let fail=1 / (n.other - n.other); n }",
         ] {
             let mut source = script_call_source(target, mode, "work").replace("import joky/vm", "import joky/vm struct Message { n:Int32 }");
             source = source.replace("h.call::<Int32, Int32>(\"work\", 0)", if target.contains("struct Message") {

@@ -125,7 +125,7 @@ fn local_descriptors_parallel_reuse_and_refund() {
             )
             .replace(
                 "extern fn fail_now() @suspends",
-                "fn fail_now() @suspends { 1 / 0; }",
+                "fn divide_by(n: Int32) -> Int32 { 1 / n } fn fail_now() @suspends { divide_by(0); }",
             )
             .replace("while i < 3", "while i < 2048").replace("while round < 3", "while round < 2048"),
     );

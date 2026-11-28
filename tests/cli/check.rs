@@ -12,6 +12,53 @@ fn json_check(work: &Workspace, args: &[&str], status: i32) -> Value {
 }
 
 #[test]
+fn check_rejects_known_zero_integer_divisors_at_the_operand() {
+    let work = Workspace::new();
+    for (body, divisor) in [
+        ("let a = 1 / 0", "0"),
+        ("let a = 3 % -0", "-0"),
+        ("let a = n / ZERO", "ZERO"),
+        ("var a = n; a %= ZERO", "ZERO"),
+        ("var a = n; a /= 0x00", "0x00"),
+        ("let a = uint8(n) / uint8(256)", "uint8(256)"),
+        ("let a = n / (3 - 3)", "(3 - 3)"),
+    ] {
+        let source = format!("const ZERO: Int32 = 2 - 2\nfn unused(n: Int32) {{ {body} }}");
+        work.write("zero.jk", &source);
+        let diagnostics = json_check(
+            &work,
+            &["check", "--diagnostic-format", "json", "zero.jk"],
+            1,
+        );
+        let error = &diagnostics[0];
+        assert_eq!(error["message"], "Division by zero", "{body}: {error}");
+        assert_eq!(error["phase"], "typecheck");
+        let start = source.rfind(divisor).unwrap();
+        assert_eq!(error["primary"]["startByte"], start, "{body}");
+        assert_eq!(error["primary"]["endByte"], start + divisor.len(), "{body}");
+    }
+    let generic = "fn divide<const N: UInt64>() -> UInt64 { 42 / N }";
+    work.write(
+        "valid.jk",
+        &format!(
+            r#"
+        {generic}
+        const ZERO: Int32 = 0
+        fn shadowed(ZERO: Int32) -> Int32 {{ 42 / ZERO }}
+        fn float_zero() -> Float64 {{ 1.0 / 0.0 }}
+        fn nonzero() -> UInt64 {{ divide::<3>() % (2 + 1) }}
+    "#
+        ),
+    );
+    success(&work.cli(&["check", "valid.jk"]));
+    work.write(
+        "zero.jk",
+        &format!("{generic}\nfn bad() -> UInt64 {{ divide::<0>() }}"),
+    );
+    failure(&work.cli(&["check", "zero.jk"]), "Division by zero");
+}
+
+#[test]
 fn check_is_silent_without_execution_linker_or_artifacts() {
     let work = Workspace::new();
     work.write(

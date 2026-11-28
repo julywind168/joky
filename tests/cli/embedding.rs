@@ -690,9 +690,9 @@ fn owned_script_rejects_mismatched_contracts() {
     let imports = "import joky/array.{type Array} import joky/option.{type Option} ";
     for create in ["new", "interpreter"] {
         for (types, script, input, output, value) in [
-            ("", "fn exchange(v:Array<String>) @suspends ->String {let bad=1/0; \"\"}", "String", "String", "\"input\""),
-            ("", "fn exchange(v:String) @suspends ->Option<String> {let bad=1/0; Option.None}", "String", "String", "\"input\""),
-            ("struct Item{text:String}", "struct Item{renamed:String} fn exchange(v:Array<Item>) @suspends ->Unit {let bad=1/0}", "Array<Item>", "Unit", "Array.new::<Item>()"),
+            ("", "fn exchange(v:Array<String>) @suspends ->String {let bad=1 / (v.len() - v.len()); \"\"}", "String", "String", "\"input\""),
+            ("", "fn exchange(v:String) @suspends ->Option<String> {let bad=1 / (v.byte_length() - v.byte_length()); Option.None}", "String", "String", "\"input\""),
+            ("struct Item{text:String}", "struct Item{renamed:String} fn exchange(v:Array<Item>) @suspends ->Unit {let bad=1 / (v.len() - v.len())}", "Array<Item>", "Unit", "Array.new::<Item>()"),
         ] {
             let script=format!("{imports} {script}");
             let quoted=format!("{:?}",script.replace('{',"{{").replace('}',"}}"));

@@ -403,14 +403,14 @@ fn integer_conversion_output_diagnostics_and_operand_failures_match_frontends() 
         assert!(!work.path().join("invalid_conversion").exists());
     }
     for (name, argument, message) in [
-        ("division", "1 / 0", "Division by zero"),
+        ("division", "divide_by(0)", "Division by zero"),
         ("shift", "1 << 32", "Shift count"),
     ] {
         let file = format!("{name}_conversion.jk");
         work.write(
             &file,
             &format!(
-                "import joky/io.{{println}} fn report_int32(value: Int32) {{ println(&value) }} fn main() {{ uint64({argument}); report_int32(99) }}"
+                "import joky/io.{{println}} fn report_int32(value: Int32) {{ println(&value) }} fn divide_by(n: Int32) -> Int32 {{ 1 / n }} fn main() {{ uint64({argument}); report_int32(99) }}"
             ),
         );
         for args in [vec!["run", &file], vec!["run", "--interpreter", &file]] {
@@ -462,7 +462,8 @@ fn interpolation_diagnostics_and_runtime_failure_match_all_backends() {
         import joky/io.{println}
         struct Resource { text: String }
 
-        impl Show for Resource { fn show(&self, output: &mut StringBuilder) @noescape { output.push_str(&self.text); 1 / 0; } }
+        fn divide_by(n: Int32) -> Int32 { 1 / n }
+        impl Show for Resource { fn show(&self, output: &mut StringBuilder) @noescape { output.push_str(&self.text); divide_by(0); } }
         fn make() -> Resource { Resource { text: "owned" } }
         fn main() { let message = "{make()}"; println(&message) }
     "#);

@@ -105,7 +105,7 @@ fn mem_drop_shared() -> Int32 {
 }
 fn mem_assignment_failure() -> Int32 {
     var value = resource(1);
-    *(&mut value) = { let next = resource(2); let fail = 1 / 0; next }
+    *(&mut value) = { let next = resource(2); let fail = divide_by(0); next }
     0
 }
 fn mem_transition() -> Int32 {
@@ -169,3 +169,5 @@ fn mem_drop_exclusive() -> Int32 {
     value = 42
     value
 }
+
+fn divide_by(divisor: Int32) -> Int32 { 1 / divisor }

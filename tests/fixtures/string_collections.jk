@@ -227,11 +227,11 @@ fn tracked_failure<T>() -> Int32 {
     values.push(pair(20)); values.push(pair(21))
     values.reserve(10)
     let result: Result<(String, StringBuilder), Pair> = Ok(("tail", StringBuilder.new()))
-    let bad = 1 / 0
+    let bad = divide_by(0)
     42
 }
 fn partial_failure<T>() -> Int32 {
-    let value = Pair { left: { let source = pair(30); source.left.clone() }, right: { let bad = 1 / 0; "tail" }, id: 31 }
+    let value = Pair { left: { let source = pair(30); source.left.clone() }, right: { let bad = divide_by(0); "tail" }, id: 31 }
     42
 }
 fn bulk_work<T>() -> Int32 {
@@ -271,3 +271,5 @@ fn enum_arrays<T>() -> Int32 {
     if text.byte_length() != 3 { return 3 }
     42
 }
+
+fn divide_by(divisor: Int32) -> Int32 { 1 / divisor }

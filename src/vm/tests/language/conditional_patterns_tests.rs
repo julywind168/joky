@@ -438,7 +438,7 @@ fn conditional_patterns_release_owned_bindings_on_completion_failure_and_cancel(
             } else if outcome == "fail" {
                 source.replace(
                     "record(-value.id);",
-                    "record(-value.id); let invalid = 1 % 0;",
+                    "record(-value.id); let invalid = 1 % (value.id - value.id);",
                 )
             } else {
                 source.clone()

@@ -497,6 +497,7 @@ impl FunctionPlan {
                 }
                 let old =
                     self.compound_snapshot(op, slot_type(&target), target.clone(), None, span)?;
+                let rhs = (self.ops.len(), value.span());
                 let Flow::Value(value) = self.expr_expected(
                     value,
                     vars,
@@ -508,7 +509,7 @@ impl FunctionPlan {
                 else {
                     return Ok(Flow::Diverged);
                 };
-                let value = self.compound_value(op, old, value, span)?;
+                let value = self.compound_value(op, old, value, span, rhs)?;
                 if slot_type(&target) != slot_type(&value) {
                     return Err(type_error(
                         span,

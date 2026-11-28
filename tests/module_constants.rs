@@ -144,7 +144,7 @@ fn module_constant_arithmetic_follows_the_shared_scalar_kernel() {
     reject(
         "const A: Int32 = 1 / 0 fn main() -> Int32 { A }",
         ErrorCode::InvalidState,
-        "Invalid division or shift",
+        "Division by zero",
     );
     reject(
         "const A: Int32 = 1 << -1 fn main() -> Int32 { A }",

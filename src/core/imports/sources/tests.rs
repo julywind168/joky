@@ -176,14 +176,14 @@ fn embedded_runtime_diagnostics_survive_reload_without_production_traps() {
     }
 
     const LIBRARY: &str =
-        "// Test-only embedded source.\npub fn boom<T>(value: T) -> Int32 { 1 / 0 }";
+        "// Test-only embedded source.\npub fn boom<T>(value: T, divisor: Int32) -> Int32 { 1 / divisor }";
     for mode in [VmMode::Jit, VmMode::Interpreter] {
         for suspends in [false, true] {
             let types = registry(&[definition("joky/integer", LIBRARY)]);
             let source = if suspends {
-                "import joky/integer as ints extern fn pause() @suspends fn check() @suspends -> Int32 { pause(); ints.boom(42) }"
+                "import joky/integer as ints extern fn pause() @suspends fn check() @suspends -> Int32 { pause(); ints.boom(42, 0) }"
             } else {
-                "import joky/integer as ints fn check() -> Int32 { ints.boom(42) }"
+                "import joky/integer as ints fn check() -> Int32 { ints.boom(42, 0) }"
             };
             let module = types
                 .resolve_aliases(&crate::parser::parse(source).unwrap())
@@ -225,7 +225,7 @@ fn embedded_runtime_diagnostics_survive_reload_without_production_traps() {
             let file = error.sources().get(span.source_id()).unwrap();
             assert_eq!(file.name(), "joky/integer.jk");
             assert_eq!(file.text(), LIBRARY);
-            assert_eq!(span.slice(file.text()), Some("1 / 0"));
+            assert_eq!(span.slice(file.text()), Some("1 / divisor"));
             if mode == VmMode::Interpreter {
                 assert!(error
                     .runtime_trace()

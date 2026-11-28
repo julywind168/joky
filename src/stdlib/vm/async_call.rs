@@ -704,9 +704,9 @@ mod tests {
                 r#"
                 import joky/task
                 fn run(n: Int32) @suspends -> Int32 { task.yield_now(); n + 1 }
-                fn wrong(n: UInt32) @suspends -> Int32 { 1 / 0 }
-                fn result(n: Int32) @suspends -> Bool { let bad = 1 / 0; true }
-                fn sync(n: Int32) -> Int32 { 1 / 0 }
+                fn wrong(n: UInt32) @suspends -> Int32 { 1 / int32(n - n) }
+                fn result(n: Int32) @suspends -> Bool { let bad = 1 / (n - n); true }
+                fn sync(n: Int32) -> Int32 { 1 / (n - n) }
             "#,
             );
             assert_eq!(unsafe { load_source(handle, source.as_ptr()) }, 0);

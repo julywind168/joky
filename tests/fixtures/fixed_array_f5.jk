@@ -15,7 +15,7 @@ fn indirect(f:fn(Row)->Row, value:Row)->Row {f(value)}
 fn iteration(input:Row, snapshot:Row, scratch:FixedArray<Row,32>, step:Int32)->(Row,Row) {
     let guard=Guard{text:"model", resource:model_owner(0)}
     // Reclaimed every iteration; retaining these payloads would exceed the test budget.
-    if *scratch.borrow_ref(31).borrow_ref(7)!=42 {1/0;}
+    if *scratch.borrow_ref(31).borrow_ref(7)!=42 {panic("fixed array model mismatch");}
     var command=fixed_array.repeat::<Int32,4>(0)
     unsafe {model_command(&mut command,&step)}
     let op=*command.borrow_ref(0)
@@ -28,7 +28,7 @@ fn iteration(input:Row, snapshot:Row, scratch:FixedArray<Row,32>, step:Int32)->(
     else if op==1 {current=fixed_array.from_fn::<Int32,8>(|i:UInt64| {value+int32(i)})}
     else if op==2 {saved=current}
     else if op==3 {current=saved}
-    else if op==4 {if current.set(first,value)!=(first<8) {1/0;}}
+    else if op==4 {if current.set(first,value)!=(first<8) {panic("fixed array model mismatch");}}
     else if op==5 {
         let view=current.slice_mut(first,last)
         var i:UInt64=0
@@ -59,7 +59,7 @@ fn iteration(input:Row, snapshot:Row, scratch:FixedArray<Row,32>, step:Int32)->(
         let wrapped:Result<Option<Row>,Int32>=Ok(Some(indirect(identity::<Row>,current)))
         current=match wrapped {Ok(Some(row))=>row,Ok(None)=>saved,Err(_)=>saved}
     }
-    else {if unsafe {model_rotate(&mut current,&value)} != -7 {1/0;}}
+    else {if unsafe {model_rotate(&mut current,&value)} != -7 {panic("fixed array model mismatch");}}
     (current,saved)
 }
 fn model_run(rounds:Int32)->Int32 {

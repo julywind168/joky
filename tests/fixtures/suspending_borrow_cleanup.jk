@@ -17,7 +17,7 @@ fn fail(local: &mut Int32, value: &mut Owned) @suspends {
     *local = 42
     value.id = *local
     task.yield_now()
-    let ignored = 1 / 0
+    let ignored = divide_by(0)
 }
 fn instant() @suspends {}
 fn pending() @suspends {
@@ -85,3 +85,5 @@ fn main() @suspends {
     joined(2)
     joined(3)
 }
+
+fn divide_by(divisor: Int32) -> Int32 { 1 / divisor }

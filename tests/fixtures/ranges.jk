@@ -91,5 +91,5 @@ fn pending() @suspends -> Int32 {
 }
 fn endpoint_failure() {
     let guard = Guard { id: 99, text: "guard" }
-    for _ in (record(7) / 0)..record(8) {}
+    for _ in (7 / (record(7) - 7))..record(8) {}
 }

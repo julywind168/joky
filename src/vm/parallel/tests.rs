@@ -14,7 +14,8 @@ const SOURCE: &str = r#"
             scope { branch { consume(text) } }
             "ready"
         }
-        fn bad() @suspends -> Int32 { 1 / 0 }
+        fn divide_by(n: Int32) -> Int32 { 1 / n }
+        fn bad() @suspends -> Int32 { divide_by(0) }
     "#;
 pub(crate) fn finish(task: PreparedParallelTask) -> Result<ParallelOutput, Error> {
     let mut running = task.start()?;
@@ -488,9 +489,9 @@ fn task_pool_admission_failure_cancellation_and_shutdown_refund_storage() {
             fn root() @suspends -> Int32 { let (a, b) = join { leaf(), leaf() }; a + b }
             fn burn() -> Int32 { var i = 0; while true { i = i + 1 } }
             fn spin() @suspends -> Int32 { burn() }
-            fn fail() @suspends -> Int32 { 1 / 0 }
-            fn failed() @suspends -> Int32 { let (a, b) = join { fail(), spin() }; a + b }
-            fn failed_branch() @suspends -> Int32 { scope { branch { fail(); }; burn() } }
+            fn fail(n: Int32) @suspends -> Int32 { 1 / n }
+            fn failed() @suspends -> Int32 { let (a, b) = join { fail(0), spin() }; a + b }
+            fn failed_branch() @suspends -> Int32 { scope { branch { fail(0); }; burn() } }
         "#,
         )
         .unwrap();

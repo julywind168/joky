@@ -82,7 +82,7 @@ fn released_array_failure() -> Int32 {
     array.push(&mut values, 42)
     let copied = array.get(&values, 0).unwrap_or(0)
     array.release(values)
-    copied / 0
+    1 / (copied - copied)
 }
 
 fn released_array_growth_failure() -> Int32 {

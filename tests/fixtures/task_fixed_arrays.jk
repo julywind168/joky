@@ -22,7 +22,7 @@ fn empty(value: FixedArray<Int32,0>) @suspends -> FixedArray<Int32,0> { task.yie
 fn units(value: FixedArray<Unit,3>) @suspends -> FixedArray<Unit,3> { task.yield_now(); value }
 fn consume(value: Row) @suspends {
     task.yield_now()
-    if first(&value) != 42 { 1 / 0; }
+    if first(&value) != 42 { divide_by(0); }
 }
 fn borrowed(value: &Row) @suspends -> Int32 { task.yield_now(); first(value) }
 fn local() @suspends -> Int32 {
@@ -45,5 +45,7 @@ fn checked(c: Row) @suspends -> Int32 {
     let values = rows([row(sum)])
     match values.get(0) { Some(r) => first(&r), None => 0 }
 }
-fn failed(value: Choice) @suspends -> Choice { task.yield_now(); 1 / 0; value }
+fn failed(value: Choice) @suspends -> Choice { task.yield_now(); divide_by(0); value }
 fn cancelled(value: Choice) @suspends -> Choice { task.sleep(60s); value }
+
+fn divide_by(divisor: Int32) -> Int32 { 1 / divisor }

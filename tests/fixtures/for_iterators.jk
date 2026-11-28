@@ -64,7 +64,7 @@ fn ownership() {
     expect(early() == 1)
 }
 fn force_failure() {
-    for index, value in owners() { expect(index == 0); let invalid = value.id % 0 }
+    for index, value in owners() { expect(index == 0); let invalid = value.id % int32(index) }
 }
 fn compute() -> Int32 {
     expect(generic_sum(range(0, 10)) == 45)

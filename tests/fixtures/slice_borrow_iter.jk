@@ -108,7 +108,7 @@ fn map_owners(action: Int32) -> Int32 {
         value.data.push(99)
         expect(value.data.len() == 2)
         if action == 1 { return 42 }
-        if action == 2 { let invalid = value.id % 0 }
+        if action == 2 { let invalid = value.id % (action - 2) }
     }
     var result = 0
     for value in slice.iter(table.values()) { result += value.id }

@@ -159,7 +159,7 @@ fn fixed_array_constants_reject_invalid_elements_lengths_and_initializers() {
         ("const BASE: FixedArray<Int32, 1> = [1] const BAD: Int32 = BASE[-1]", ErrorCode::TypeMismatch, "UInt64"),
         ("const I: Int32 = 0 const BASE: FixedArray<Int32, 1> = [1] const BAD: Int32 = BASE[I]", ErrorCode::TypeMismatch, "UInt64"),
         ("const BASE: FixedArray<Int32, 1> = [1] const BAD: Int32 = BASE[true]", ErrorCode::TypeMismatch, "UInt64"),
-        ("const BASE: FixedArray<Int32, 1> = [1] const BAD: Int32 = BASE[0 / 0]", ErrorCode::InvalidState, "division"),
+        ("const BASE: FixedArray<Int32, 1> = [1] const BAD: Int32 = BASE[0 / 0]", ErrorCode::InvalidState, "Division by zero"),
         ("const BASE: FixedArray<Int32, 1> = [1] const BAD: FixedArray<Int32, 1> = [..&BASE[0..1]]", ErrorCode::InvalidState, "Constants allow"),
         ("const BASE: FixedArray<Int32, 1> = [1] const BAD: Int32 = BASE[if true { 0 } else { 0 }]", ErrorCode::InvalidState, "Constants allow"),
         ("fn index() -> UInt64 { 0 } const BASE: FixedArray<Int32, 1> = [1] const BAD: Int32 = BASE[index()]", ErrorCode::InvalidState, "Constants allow"),

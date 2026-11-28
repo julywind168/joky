@@ -125,7 +125,8 @@ fn driver_failure_stops_borrowing_hosts_before_releasing_arena() {
                 r#"
                 import joky/task
                 extern fn wait(value: &mut Int32) @suspends
-                fn fail() @suspends {{ task.yield_now(); let ignored = 1 / 0 }}
+                fn divide_by(n: Int32) -> Int32 {{ 1 / n }}
+                fn fail() @suspends {{ task.yield_now(); let ignored = divide_by(0) }}
                 fn main() @suspends {{ let value = alloc(42); {body} }}
             "#
             ))

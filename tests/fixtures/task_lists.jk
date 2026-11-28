@@ -40,7 +40,7 @@ fn units(value: List<Unit>) @suspends -> List<Unit> {
     let (a, b) = join { unit_child(value), unit_child(List.new::<Unit>()) }
     a
 }
-fn fail(value: List<Payload>) @suspends -> List<Payload> { task.yield_now(); 1 / 0; value }
+fn fail(value: List<Payload>) @suspends -> List<Payload> { task.yield_now(); divide_by(0); value }
 fn failed(value: List<Payload>) @suspends -> List<Payload> {
     let (a, b) = join { fail(value), texts() }
     a
@@ -87,3 +87,5 @@ fn emptied() @suspends -> List<String> {
     task.yield_now()
     values
 }
+
+fn divide_by(divisor: Int32) -> Int32 { 1 / divisor }

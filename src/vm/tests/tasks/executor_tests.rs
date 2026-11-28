@@ -250,7 +250,7 @@ fn add(self: &mut State, n: Int32) @noescape -> Int32 { self.count = self.count 
 fn read(self: &State) @noescape -> Int32 { self.count }
 fn fail_state(self: &mut State, n: Int32) @noescape -> Int32 {
     mem.replace(&mut self.text, "changed");
-    n / 0
+    1 / (n - n)
 }
 fn close_state(self: &mut State, n: Int32) @noescape -> Int32 {
     close_owner()
@@ -268,7 +268,8 @@ fn held() @suspends { change(1); let temp = "task"; let value = alloc(42); hold(
 
 fn flow() @suspends -> Int32 { let n = change(1); wait(); change(n) }
 fn closing() @suspends { scope { branch { wait() }; close_owner(); task.yield_now() } }
-fn bad() @suspends { task.yield_now(); let n = 1 / 0 }
+fn divide_by(n: Int32) -> Int32 { 1 / n }
+fn bad() @suspends { task.yield_now(); let n = divide_by(0) }
 "#;
 #[test]
 fn instance_tasks_use_short_access_and_pinned_modules_after_reload() {
@@ -458,7 +459,8 @@ fn host_executor_failure_cancels_ready_siblings_before_their_next_poll() {
             r#"
             import joky/task
             extern fn event(n: Int32)
-            fn bad() @suspends { task.yield_now(); let n = 1 / 0 }
+            fn divide_by(n: Int32) -> Int32 { 1 / n }
+            fn bad() @suspends { task.yield_now(); let n = divide_by(0) }
             fn sibling() @suspends { task.yield_now(); event(99) }
         "#,
         );

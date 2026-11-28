@@ -48,7 +48,7 @@ fn multi_reinitialize_failure() -> Int32 {
     var first = pair(10)
     let second = first
     first = pair(20)
-    1 / 0
+    divide_by(0)
 }
 fn multi_call() -> Int32 { let value = select({}, Empty { unit: {} }, pair(10), {}, pair(20)); 42 }
 fn multi_early() -> Int32 { let a = pair(10); { let b = pair(20); return 42 } }
@@ -71,7 +71,7 @@ fn multi_nested() -> Int32 {
     42
 }
 fn multi_partial() -> Int32 {
-    let value = Pair { second: leaf::<Int64>(2), first: leaf::<Int32>(1), tag: 1 / 0, flag: true, unit: {} }
+    let value = Pair { second: leaf::<Int64>(2), first: leaf::<Int32>(1), tag: divide_by(0), flag: true, unit: {} }
     42
 }
 fn multi_partial_return() -> Int32 {
@@ -84,11 +84,11 @@ fn multi_partial_break() -> Int32 {
     42
 }
 fn multi_partial_nested() -> Int32 {
-    let value = Envelope { right: pair(20), left: Pair { first: leaf::<Int32>(11), tag: 1 / 0, flag: true, unit: {}, second: leaf::<Int64>(12) }, tail: leaf::<Int32>(3) }
+    let value = Envelope { right: pair(20), left: Pair { first: leaf::<Int32>(11), tag: divide_by(0), flag: true, unit: {}, second: leaf::<Int64>(12) }, tail: leaf::<Int32>(3) }
     42
 }
 fn multi_argument_failure() -> Int32 {
-    let value = select({}, Empty { unit: {} }, pair(10), {}, Pair { second: leaf::<Int64>(22), tag: 1 / 0, flag: true, unit: {}, first: leaf::<Int32>(21) })
+    let value = select({}, Empty { unit: {} }, pair(10), {}, Pair { second: leaf::<Int64>(22), tag: divide_by(0), flag: true, unit: {}, first: leaf::<Int32>(21) })
     42
 }
 struct Failing { first: Leaf<Int32>, second: Leaf<Int64> }
@@ -146,3 +146,5 @@ fn multi_reuse_budget() -> Int32 {
 impl<T: Copy> Buffers<T> {
     fn get(&self) -> Option<T> { self.second.get(0) }
 }
+
+fn divide_by(divisor: Int32) -> Int32 { 1 / divisor }

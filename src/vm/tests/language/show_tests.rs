@@ -190,7 +190,8 @@ fn interpolation_failure_drops_temporary_once_and_preserves_primary_error() {
             import joky/string.{type StringBuilder}
             struct Resource { text: String }
 
-            impl Show for Resource { fn show(&self, output: &mut StringBuilder) @noescape { output.push_str(&self.text); 1 / 0; } }
+            impl Show for Resource { fn show(&self, output: &mut StringBuilder) @noescape { output.push_str(&self.text); divide_by(0); } }
+            fn divide_by(n: Int32) -> Int32 { 1 / n }
             fn make() -> Resource { Resource { text: "owned" } }
             fn text() -> String { "prefix {make()} unreachable" }
         "#).unwrap();

@@ -79,7 +79,7 @@ fn parked(value: Bundle) @suspends -> Bundle { task.sleep(60s); value }
 fn cancelled(value: Bundle) @suspends -> Bundle {
     scope { branch { consume(parked((make(), make_set()))) }; parked(value) }
 }
-fn fail(value: Bundle) @suspends -> Bundle { task.yield_now(); 1 / 0; value }
+fn fail(value: Bundle) @suspends -> Bundle { task.yield_now(); divide_by(0); value }
 fn failed(value: Bundle) @suspends -> Bundle {
     let (a, b) = join { fail(value), make() }
     a
@@ -150,3 +150,5 @@ fn indices() @suspends -> (Map<Int32, Int32>, Set<Int32>) {
     values.insert(0)
     (table, values)
 }
+
+fn divide_by(divisor: Int32) -> Int32 { 1 / divisor }

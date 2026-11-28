@@ -314,8 +314,12 @@ fn optimized_division_keeps_failures_and_signed_wrapping() {
     assert_eq!(run(function.clone(), &[-7, 2]), Ok(-3));
     assert_eq!(run(function, &[12, 0]), Err(ErrorCode::RuntimeError));
     // A discarded result must still trap; this pass only removes dead copies.
-    let function = Arc::new(compile("fn f() -> Int32 { 1 / 0; 42 }", "f", true));
-    assert_eq!(run(function, &[]), Err(ErrorCode::RuntimeError));
+    let function = Arc::new(compile(
+        "fn f(divisor: Int32) -> Int32 { 1 / divisor; 42 }",
+        "f",
+        true,
+    ));
+    assert_eq!(run(function, &[0]), Err(ErrorCode::RuntimeError));
 }
 
 #[test]

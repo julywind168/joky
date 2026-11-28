@@ -47,7 +47,7 @@ fn mixed(unit: Unit, text: String, n: Int32) @suspends -> (String, Int32) {
     let (a, b) = join { mixed_child(unit, text, n), optional() }
     a
 }
-fn fail(value: Batch<Choice>) @suspends -> Batch<Choice> { task.yield_now(); 1 / 0; value }
+fn fail(value: Batch<Choice>) @suspends -> Batch<Choice> { task.yield_now(); divide_by(0); value }
 fn failed(value: Batch<Choice>) @suspends -> Batch<Choice> {
     let (a, b) = join { fail(value), echo(Batch { head: Choice.Empty, tail: (false, "loser") }) }
     a
@@ -56,3 +56,5 @@ fn parked(value: Batch<Choice>) @suspends -> Batch<Choice> { task.sleep(60s); va
 fn cancelled(value: Batch<Choice>) @suspends -> Batch<Choice> {
     scope { branch { consume(parked(Batch { head: Choice.Empty, tail: (true, "pending branch") })) }; parked(value) }
 }
+
+fn divide_by(divisor: Int32) -> Int32 { 1 / divisor }

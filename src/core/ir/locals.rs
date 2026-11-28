@@ -1007,12 +1007,13 @@ impl FunctionPlan {
                 Some((dst.clone(), vec![])),
                 span,
             )?;
+            let rhs = (self.ops.len(), value.span());
             let Flow::Value(value) =
                 self.expr_expected(value, vars, functions, suspends, types, Some(&target))?
             else {
                 return Ok(Some(Flow::Diverged));
             };
-            let value = self.compound_value(op, old, value, span)?;
+            let value = self.compound_value(op, old, value, span, rhs)?;
             if slot_type(&value) != target {
                 return Err(type_error(
                     span,

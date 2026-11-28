@@ -26,7 +26,7 @@ fn owner_grow(state: &mut State, count: Int32) @noescape {
     while index < count { state.values.push(resource(10 + index)); index = index + 1 }
 }
 fn owner_clear(state: &mut State) @noescape { state.values.clear() }
-fn owner_fail(state: &mut State) @noescape -> Int32 { mem.replace(&mut state.text, "failure"); 1 / 0 }
+fn owner_fail(state: &mut State) @noescape -> Int32 { mem.replace(&mut state.text, "failure"); divide_by(0) }
 struct Wrapper { text: String }
 fn make_wrapper() -> Wrapper { Wrapper { text: "wrapped" } }
 fn wrapper_touch(state: &mut Wrapper) @noescape -> Int32 { mem.replace(&mut state.text, "new"); 42 }
@@ -62,3 +62,5 @@ fn make_tree() -> Tree {
 }
 fn tree_replace(state: &mut Tree) @noescape -> UInt64 { state.values.replace(0, branch_task()); state.values.len() }
 fn tree_count(state: &Tree) @noescape -> UInt64 { state.values.len() }
+
+fn divide_by(divisor: Int32) -> Int32 { 1 / divisor }

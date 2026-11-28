@@ -25,7 +25,7 @@ fn generic_native_objects_preserve_aggregate_specializations_and_pending_frames(
             fn hold_enum<T>(value: Saved<T>, n: UInt64) @suspends -> Deferred<T> {
                 let (saved, extra) = value.hold::<(Bool, UInt64)>((true, 0xffff_ffff_ffff_ffff), n)
                 let (valid, wide) = extra
-                if !valid || wide != 0xffff_ffff_ffff_ffff { 1 / 0; }
+                if !valid || wide != 0xffff_ffff_ffff_ffff { 1 / (wide - wide); }
                 saved
             }
             fn delayed<T: Copy>(value: Value<T>, n: UInt64) @suspends -> Value<T> {
@@ -141,7 +141,7 @@ fn generic_native_objects_preserve_aggregate_specializations_and_pending_frames(
 
 #[test]
 fn unused_generic_templates_have_no_exports_or_extra_runtime_dependencies() {
-    let source = "struct Marker<T> {} impl<T> Marker<T> { fn unused<U>(self, value: U) @suspends -> Self { 1 / 0; self } } fn unused<T>(x: T) @suspends -> T { 1 / 0; x } fn id<T>(x: T) -> T { x } fn answer() -> Int32 { id(42) }";
+    let source = "struct Marker<T> {} impl<T> Marker<T> { fn unused<U>(self, value: U, n: Int32) @suspends -> Self { 1 / n; self } } fn unused<T>(x: T, n: Int32) @suspends -> T { 1 / n; x } fn id<T>(x: T) -> T { x } fn answer() -> Int32 { id(42) }";
     let mut compiler = AotCompiler::new("unused_generics").unwrap();
     assert_eq!(
         compiler

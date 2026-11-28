@@ -516,7 +516,7 @@ fn interpreter_limit_configuration_is_checked() {
 fn runtime_trace_preserves_exact_spans_after_optimization_and_resume() {
     let source = r#"
         extern fn wait(n: Int32) @suspends
-        fn inner(n: Int32) -> Int32 { var x=n; x=x/0; x }
+        fn inner(n: Int32) -> Int32 { var x=n; x=x/(n-7); x }
         fn outer() @suspends -> Int32 { wait(1); inner(7) }
     "#;
     let mut vm = engine(VmMode::Interpreter);
@@ -529,7 +529,7 @@ fn runtime_trace_preserves_exact_spans_after_optimization_and_resume() {
     };
     assert_eq!(error.code(), ErrorCode::RuntimeError);
     assert_eq!(error.message(), "Division by zero");
-    assert_eq!(error.span().unwrap().slice(source), Some("x/0"));
+    assert_eq!(error.span().unwrap().slice(source), Some("x/(n-7)"));
     let trace = error.runtime_trace();
     assert_eq!(trace.len(), 2);
     assert_eq!(trace[0].function, "inner");

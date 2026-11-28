@@ -110,7 +110,7 @@ fn consume(action: Int32) -> Int32 {
         result += value.id
         if action == 2 { break }
         if action == 3 { return value.id }
-        if action == 4 { let invalid = value.id % 0 }
+        if action == 4 { let invalid = value.id % (action - 4) }
     }
     // Iteration never moved or dropped any element.
     expect(input.len() == 4)

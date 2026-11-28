@@ -36,7 +36,8 @@ fn ordinary_trait_methods_do_not_change_layout_or_run_during_cleanup() {
     let source = r#"
         trait Drop { fn drop(&mut self) }
         struct Wrapper<T> { value: T }
-        impl<T> Drop for Wrapper<T> { fn drop(&mut self) { 1 / 0; } }
+        fn divide_by(n: Int32) -> Int32 { 1 / n }
+        impl<T> Drop for Wrapper<T> { fn drop(&mut self) { divide_by(0); } }
         struct Pair { first: Wrapper<String>, second: String }
         fn copied<T: Copy>(value: T) -> T { value }
         fn check() -> Int32 {

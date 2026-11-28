@@ -189,7 +189,7 @@ fn arena_suspension_reference_helpers_stay_private_and_immediate_tasks_release()
         fn empty() @suspends -> Option<&Int32> { None }
         fn aggregate(view: (Option<&Int32>,)) @suspends {}
         fn f() @suspends -> Int32 { let p = make(42); read(p) }
-        fn fail() @suspends -> Int32 { let p = make(42); (*p) / 0 }
+        fn fail() @suspends -> Int32 { let p = make(42); 1 / (*p - 42) }
     "#;
     for mode in [VmMode::Jit, VmMode::Interpreter] {
         let mut vm = VmEngine::with_mode(mode);

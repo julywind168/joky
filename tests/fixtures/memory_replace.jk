@@ -54,7 +54,7 @@ fn replace_failure() -> Int32 {
     var value = Some(resource(1))
     let old = value.take()
     exchange(&mut value, Some(resource(2)));
-    1 / 0
+    divide_by(0)
 }
 
 fn tracked_resource(id: Int32) -> Resource {
@@ -75,7 +75,7 @@ fn replace_transitions() -> Int32 {
 fn replace_task() @suspends -> Int32 { replace_transitions() }
 fn replace_rhs_failure() -> Int32 {
     var value = Some(resource(1))
-    mem.replace(&mut value, { let next = Some(resource(2)); let fail = 1 / 0; next });
+    mem.replace(&mut value, { let next = Some(resource(2)); let fail = divide_by(0); next });
     0
 }
 struct Failing { id: Int32, values: Array<Int32> }
@@ -155,3 +155,5 @@ fn replace_bounds() -> Int32 {
     mem.replace(values.borrow_mut_ref(2), resource(2));
     0
 }
+
+fn divide_by(divisor: Int32) -> Int32 { 1 / divisor }

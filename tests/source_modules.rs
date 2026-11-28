@@ -333,7 +333,7 @@ fn pending_host_calls_preserve_imported_error_sources_after_reload() {
         }
     }
     let dependency =
-        "extern fn wait() @suspends pub fn value() @suspends -> Int32 { wait(); 42 / 0 }";
+        "extern fn wait() @suspends pub fn value(divisor: Int32) @suspends -> Int32 { wait(); 42 / divisor }";
     for mode in [VmMode::Jit, VmMode::Interpreter] {
         let modules = sources(&[("app/math", dependency)]);
         let mut vm = VmEngine::with_mode(mode);
@@ -342,7 +342,7 @@ fn pending_host_calls_preserve_imported_error_sources_after_reload() {
         }
         .unwrap();
         vm.load_source_with_modules(
-            "import app/math fn answer() @suspends -> Int32 { math.value() }",
+            "import app/math fn answer() @suspends -> Int32 { math.value(0) }",
             &modules,
         )
         .unwrap();
@@ -357,7 +357,7 @@ fn pending_host_calls_preserve_imported_error_sources_after_reload() {
         let span = error.span().unwrap();
         let file = error.sources().get(span.source_id()).unwrap();
         assert_eq!(file.text(), dependency);
-        assert_eq!(span.slice(file.text()), Some("42 / 0"));
+        assert_eq!(span.slice(file.text()), Some("42 / divisor"));
     }
 }
 

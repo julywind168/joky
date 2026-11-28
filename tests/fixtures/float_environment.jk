@@ -75,7 +75,7 @@ fn integer_result() -> Int32 {
 }
 fn fail(a: Float64) -> Float64 {
     dirty()
-    let n = 1 / 0
+    let n = divide_by(0)
     a + float64(n)
 }
 struct State { value: Float64, text: String }
@@ -98,3 +98,5 @@ fn flowing(a: Float64, b: Float64) @suspends -> Float64 {
     local.release()
     cleanup(a) + b
 }
+
+fn divide_by(divisor: Int32) -> Int32 { 1 / divisor }

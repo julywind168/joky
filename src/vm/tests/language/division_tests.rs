@@ -234,7 +234,7 @@ fn generated_native_host_failures_are_checked_before_decoding_results() {
         })
     }
 
-    let source = "fn text() -> String { 7 / 0; \"invalid\" } fn number() -> Int32 { 8 / 0 }";
+    let source = "fn divisor() -> Int32 { 0 } fn text() -> String { 7 / divisor(); \"invalid\" } fn number() -> Int32 { 8 / divisor() }";
     let ast = crate::parser::parse(source).unwrap();
     let module = std::rc::Rc::new(
         crate::backends::jit::compile_with_registry(
@@ -277,7 +277,10 @@ fn generated_native_host_failures_are_checked_before_decoding_results() {
         "#,
         )
         .unwrap();
-        for (name, expected) in [("string_call", "7 / 0"), ("number_call", "8 / 0")] {
+        for (name, expected) in [
+            ("string_call", "7 / divisor()"),
+            ("number_call", "8 / divisor()"),
+        ] {
             let error = vm.call_int32_0(name).unwrap_err();
             assert_eq!(error.code(), ErrorCode::RuntimeError);
             assert_eq!(error.span().unwrap().slice(source), Some(expected));
@@ -296,7 +299,7 @@ fn interpreter_in_place_division_preserves_failure_order_after_resume() {
             var i = 0
             while i < 1 {
                 delayed_value(record(x))
-                x = x / 0
+                x = x / i
                 record(999)
                 i = i + 1
             }

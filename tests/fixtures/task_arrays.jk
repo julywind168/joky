@@ -32,7 +32,7 @@ fn units(value: Array<Unit>) @suspends -> Array<Unit> {
     let (a, b) = join { unit_child(value), unit_child([]) }
     a
 }
-fn fail(value: Array<Payload>) @suspends -> Array<Payload> { task.yield_now(); 1 / 0; value }
+fn fail(value: Array<Payload>) @suspends -> Array<Payload> { task.yield_now(); divide_by(0); value }
 fn failed(value: Array<Payload>) @suspends -> Array<Payload> {
     let (a, b) = join { fail(value), texts() }
     a
@@ -46,3 +46,5 @@ fn capacity() @suspends -> UInt64 {
     let (a, b) = join { texts(), texts() }
     a.capacity() + b.capacity()
 }
+
+fn divide_by(divisor: Int32) -> Int32 { 1 / divisor }

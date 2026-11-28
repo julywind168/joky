@@ -199,7 +199,7 @@ fn uint8_storage_arithmetic_and_failures_match_all_backends() {
     for (expression, message) in [
         ("a << 8", "Shift count"),
         ("a >> 255", "Shift count"),
-        ("a / 0", "Division by zero"),
+        ("a / (a - 1)", "Division by zero"),
     ] {
         work.write(
             "fail.jk",
@@ -439,12 +439,12 @@ fn interpreter_runtime_error_reports_source_and_call_trace() {
     let work = Workspace::new();
     work.write(
         "runtime.jk",
-        "fn divide() -> Int32 {\n  7 / 0\n}\nfn main() -> Int32 { divide() }\n",
+        "fn divide(n: Int32) -> Int32 {\n  7 / n\n}\nfn main() -> Int32 { divide(0) }\n",
     );
     let output = work.cli(&["run", "--interpreter", "runtime.jk"]);
     failure(&output, "Division by zero");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("7 / 0"), "{stderr}");
+    assert!(stderr.contains("7 / n"), "{stderr}");
     assert!(stderr.contains("at divide (runtime.jk:2, pc"), "{stderr}");
     assert!(stderr.contains("at main (runtime.jk:4, pc"), "{stderr}");
 }
@@ -1058,9 +1058,10 @@ fn automatic_shared_argument_temporaries_preserve_evaluation_and_failures() {
 
         fn make() -> Resource { println("make"); Resource { text: "owned" } }
         fn inspect(value: &Resource) @noescape -> String { value.text.clone() }
-        fn explode(value: &Resource) @noescape { 1 / 0; }
+        fn divide_by(n: Int32) -> Int32 { 1 / n }
+        fn explode(value: &Resource) @noescape { divide_by(0); }
         fn pair(value: &Resource, ignored: Int32) @noescape {}
-        fn fail() -> Int32 { 1 / 0 }
+        fn fail() -> Int32 { divide_by(0) }
     "#;
     work.write(
         "lifetime.jk",
@@ -1114,9 +1115,10 @@ fn suspending_shared_arguments_keep_owners_until_completion_or_cleanup() {
                 task.yield_now(); self.text == other.text
             }
         }
-        fn explode(value: &Resource) @suspends { task.yield_now(); println(value.text); 1 / 0; }
+        fn divide_by(n: Int32) -> Int32 { 1 / n }
+        fn explode(value: &Resource) @suspends { task.yield_now(); println(value.text); divide_by(0); }
         fn pair(value: &Resource, ignored: Int32) @suspends { task.yield_now(); }
-        fn fail() @suspends -> Int32 { task.yield_now(); 1 / 0 }
+        fn fail() @suspends -> Int32 { task.yield_now(); divide_by(0) }
         fn hold(value: &Resource) @suspends {
             while true { task.yield_now(); assert(value.text == "owned", "live owner") }
         }
@@ -1431,15 +1433,18 @@ fn arithmetic_assignment_and_remainder_run_on_all_backends() {
         work.write("arithmetic.jk", &source);
         work.assert_all_backends("arithmetic.jk", &[], b"42\n0\n", 0);
     }
-    for (operation, message) in [
-        ("%=", "Division by zero"),
-        ("/=", "Division by zero"),
+    for (operation, operand, message) in [
+        ("%=", 0, "Division by zero"),
+        ("/=", 0, "Division by zero"),
         (
             "<<=",
+            32,
             "Shift count must be nonnegative and less than the integer width",
         ),
     ] {
-        work.write("failure.jk", &format!("import joky/io.{{println}} fn main() {{ var x = 7; x {operation} 0{}; println(&x) }}", if operation == "<<=" { " + 32" } else { "" }));
+        work.write("failure.jk", &format!(
+            "import joky/io.{{println}} fn apply(n: Int32) {{ var x = 7; x {operation} n; println(&x) }} fn main() {{ apply({operand}) }}"
+        ));
         for args in [
             ["run", "failure.jk"].as_slice(),
             ["run", "--interpreter", "failure.jk"].as_slice(),
@@ -1499,7 +1504,7 @@ fn conditional_patterns_run_on_all_backends() {
             0,
         );
     }
-    let source = format!("import joky/task\n{fixture}\nfn main() @suspends {{ if let Some(value) = Some(owned(9)) {{ task.yield_now(); let invalid = 1 % 0 }}; record(999); }}");
+    let source = format!("import joky/task\n{fixture}\nfn main() @suspends {{ if let Some(value) = Some(owned(9)) {{ task.yield_now(); let invalid = 1 % (value.id - 9) }}; record(999); }}");
     work.write("pattern_failure.jk", &source);
     for args in [
         ["run", "pattern_failure.jk"].as_slice(),
