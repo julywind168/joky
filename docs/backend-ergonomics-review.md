@@ -385,8 +385,8 @@ method、target、headers、body 与现有辅助方法保持职责。
 来源 S 为每次命中的请求构造上下文，因此可以与上下文使用不同类型。StateRouter 与 ContextRouter 共用路由表。
 
 ```text
-let owner = domain.create(new_app, {})
-var router = http.with_state(owner.handle(), {})
+let owner = domain.create(new_app, ())
+var router = http.with_state(owner.handle(), ())
 router.post("/reserve", reserve)!
 http.serve_with(listener, &stop, options, router)!
 owner.close()

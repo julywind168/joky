@@ -96,7 +96,7 @@ fn main() @suspends -> Int32 {
     engine.module_file("contract", "contract.jk")!
     let entries = require_contract(&engine)
     match engine.load_file(script_path()) {
-        Ok(_) => {},
+        Ok(_) => (),
         Err(error) => {
             admin.report(error)
             return 1

@@ -380,7 +380,7 @@ R6 的规范正文集中于 [架构文档：服务运行协议](architecture.md#
 
 示例层清理（不依赖新能力）：手写下标循环改为 `for`；`room == 0`、`id == 0`、`skip: 0`、
 目录键 1、`key - 1` 换算改为 `Option` 或具名常量；`retry_command` 内重复的 `match &command`
-合并；统一 `ctx`／`host` 命名；拆分超长行与单行多语句；失败结果携带原因而非 `Bool`／`Err({})`。
+合并；统一 `ctx`／`host` 命名；拆分超长行与单行多语句；失败结果携带原因而非 `Bool`／`Err(())`。
 已在 R0 完成；R2–R4 随后删除了数字房间键、Catalog 与淘汰流程，相关特殊值随之消失。
 房间改为按名字寻址；L7 将账户的 `room` 字段改为 `Option<String>`，以 `None` 表示不在房间。
 
@@ -395,7 +395,7 @@ fn say(id: UInt64, text: String) @suspends -> Result<Unit, ChatError> {
         if account.balance_cents < 100 { return Err(ChatError.InsufficientBalance) }
         account.balance_cents -= 100
         room.broadcast(event("message", &room.name, id, &text))
-        Ok({})
+        Ok(())
     }
 }
 ```
@@ -411,11 +411,11 @@ fn say(host: Host, account: domain.WriteHandle<Account>, text: String) @suspends
             account.balance_cents -= SAY_PRICE_CENTS
             room.broadcast(chat_line(&room.name, member.id, text))
         }
-        Ok({})
+        Ok(())
     } else {
         let member = account.check_live()?
         member.send("error join a room first\n")
-        Ok({})
+        Ok(())
     }
 }
 ```

@@ -73,7 +73,7 @@ fn reply(account: domain.WriteHandle<Account>, reply: Reply) @suspends -> Comman
             Usage => "error use join <room>, leave, say <message>, or balance\n"
         }
         member.send(&text)
-        Ok({})
+        Ok(())
     }
 }
 fn say(host: Host, account: domain.WriteHandle<Account>, text: String) @suspends -> CommandResult<Unit> {
@@ -84,11 +84,11 @@ fn say(host: Host, account: domain.WriteHandle<Account>, text: String) @suspends
             room.broadcast(chat_line(&room.name, member.id, text))
             account.balance_cents -= SAY_PRICE_CENTS
         }
-        Ok({})
+        Ok(())
     } else {
         let member = account.check_live()?
         member.send("error join a room first\n")
-        Ok({})
+        Ok(())
     }
 }
 // Check both memberships before changing either room.
@@ -192,7 +192,7 @@ fn depart(account: &mut Account, room: &mut Room, notify_self: Bool) -> Option<S
 }
 impl Room {
     fn check_name(&self, name: &String) -> Result<Unit, Rejection> {
-        if self.name == name { Ok({}) } else { Err(Rejection.Stale) }
+        if self.name == name { Ok(()) } else { Err(Rejection.Stale) }
     }
     fn add_member(&mut self, member: Member) { self.members.push(member) }
     fn remove_member(&mut self, id: UInt64) {

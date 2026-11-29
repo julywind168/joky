@@ -36,7 +36,7 @@ fn main() @suspends {
         let decision: Result<Unit, String> = if a.balance < 50 { Err("overdraft") } else {
             a.balance -= 50
             b.balance += 50
-            Ok({})
+            Ok(())
         }
         decision
     }

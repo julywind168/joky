@@ -3,6 +3,6 @@ import joky/vm
 fn main() @suspends {
     let engine = vm.Vm.new()
     engine.load_file("examples/reservation_logic.jk")!
-    engine.call::<Unit, Unit>("demo", {})
+    engine.call::<Unit, Unit>("demo", ())
     println("reservation: idempotent retries, bounded replay, cancellation and expiry verified")
 }

@@ -39,7 +39,7 @@ when "say" (mut account, room) {
     } else {
         account.balance_cents -= 100
         room.broadcast(message(account.id, text))
-        Ok({})
+        Ok(())
     }
 }
 ```

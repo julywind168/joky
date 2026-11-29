@@ -5,7 +5,7 @@ fn main() {
     // Borrow the enum in place, then borrow its resource payload exclusively.
     match &mut values[0] {
         Some(item) => { item.id = 42; item.values.push(42) }
-        None => {}
+        None => ()
     }
     match &values[0] {
         Some(item) => println(item.values[0])
@@ -13,7 +13,7 @@ fn main() {
     }
     var count = Some(0)
     // Copy payloads also become mutable references in an exclusive match.
-    match &mut count { Some(n) => *n = 42, None => {} }
+    match &mut count { Some(n) => *n = 42, None => () }
     match count { Some(n) => println(n), None => println(0) }
     // The resource storage is reclaimed automatically after its scope ends.
     values.pop();

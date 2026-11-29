@@ -110,7 +110,7 @@ fn assert_stock(stock: domain.ReadHandle<Stock>, available: Int32, sold: Int32, 
     }, "stock conservation")
 }
 fn demo(_: Unit) @suspends {
-    let owner = domain.create(make_stock, {})
+    let owner = domain.create(make_stock, ())
     let stock = owner.handle()
     let read = owner.read_handle()
     // The client creates the ID before sending, and keeps it across retries.
