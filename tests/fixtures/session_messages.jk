@@ -15,19 +15,19 @@ impl session.Handler for BinaryHandler {
     fn on_message(&self, bytes: Array<UInt8>) @suspends @noescape -> Bool {
         let counts = self.counts
         let output = self.output
-        let number = when (mut counts) { counts.messages += 1; counts.messages }!
+        let number = when (mut counts) { counts.messages += 1; counts.messages }
         if number == 1 {
             check.assert(bytes.len() == 4 && bytes[0] == 255 && bytes[1] == 10 && bytes[2] == 0 && bytes[3] == 128, "binary payload preserves newlines, NUL and non-UTF-8 bytes")
         } else { check.assert(number == 2 && bytes.is_empty(), "zero-length frame is a message, not EOF") }
         task.yield_now()
         if number == 1 || self.draining {
-            when (counts) { let reply: Array<UInt8> = [0, 0, 0, 1, 42]; output.send(&reply) }!
+            when (counts) { let reply: Array<UInt8> = [0, 0, 0, 1, 42]; output.send(&reply) }
         }
         number < 2
     }
     fn on_close(&self) @suspends @noescape {
         let counts = self.counts
-        when (mut counts) { counts.closed += 1 }!
+        when (mut counts) { counts.closed += 1 }
     }
 }
 fn binary_peer(var stream: TcpStream, scenario: UInt64) @suspends {
@@ -77,7 +77,7 @@ fn binary(scenario: UInt64) @suspends {
     when (counts) {
         check.assert(counts.messages == if scenario <= 1 { 2 } else { 0 }, "only complete valid frames reach the handler")
         check.assert(counts.closed == 1, "normal termination closes once")
-    }!
+    }
 }
 
 struct Packet { sequence: UInt64, label: String, bytes: Array<UInt8> }
@@ -95,7 +95,7 @@ impl session.Reader for Packets {
         let message = Packet { sequence: self.sequence, label: self.label.clone(), bytes }
         if self.pause {
             let counts = self.counts
-            when (mut counts) { counts.reading = true }!
+            when (mut counts) { counts.reading = true }
             task.sleep(60s)
         }
         task.yield_now()
@@ -117,12 +117,12 @@ impl session.Handler for PacketHandler {
             counts.messages += 1
             let reply: Array<UInt8> = [42]
             output.send(&reply)
-        }!
+        }
         true
     }
     fn on_close(&self) @suspends @noescape {
         let counts = self.counts
-        when (mut counts) { counts.closed += 1 }!
+        when (mut counts) { counts.closed += 1 }
     }
 }
 fn packet_peer(var stream: TcpStream, invalid: Bool) @suspends {
@@ -157,10 +157,10 @@ fn packets(invalid: Bool) @suspends {
         _ => false
     }, "custom owning errors reach the caller unchanged")
     let counts = owner.handle()
-    when (counts) { check.assert(counts.messages == 2 && counts.closed == 1, "custom EOF and errors preserve cleanup") }!
+    when (counts) { check.assert(counts.messages == 2 && counts.closed == 1, "custom EOF and errors preserve cleanup") }
 }
 fn wait_reading(counts: domain.WriteHandle<Counts>) @suspends {
-    while !when (counts) { counts.reading }! { task.yield_now() }
+    while !when (counts) { counts.reading } { task.yield_now() }
 }
 fn cancel_pending_packet() @suspends {
     var listener = TcpListener.bind(Address.ipv4(0x7f000001, 0))!
@@ -176,7 +176,7 @@ fn cancel_pending_packet() @suspends {
     race { { let _ = session.run(connection, stream, protocol, handler_ref); }, wait_reading(owner.handle()) }
     check.assert(peer.read(1)!.is_empty(), "cancelling a custom reader releases the socket")
     let counts = owner.handle()
-    when (counts) { check.assert(counts.messages == 0 && counts.closed == 0, "parent cancellation skips callbacks") }!
+    when (counts) { check.assert(counts.messages == 0 && counts.closed == 0, "parent cancellation skips callbacks") }
 }
 // A locally shut down write half fails deterministically, without peer-reset timing.
 struct FailedRead { immediate: Bool }
@@ -194,7 +194,7 @@ impl session.Handler for FailedWriteHandler {
     fn on_message(&self, _message: String) @suspends @noescape -> Bool { true }
     fn on_close(&self) @suspends @noescape {
         let counts = self.counts
-        when (mut counts) { counts.closed += 1 }!
+        when (mut counts) { counts.closed += 1 }
     }
 }
 fn write_failure(draining: Bool, read_failed: Bool) @suspends {
@@ -206,7 +206,7 @@ fn write_failure(draining: Bool, read_failed: Bool) @suspends {
     let output = connection.output()
     let owner = domain.create(make, {})
     let counts = owner.handle()
-    when (counts) { let bytes = "reply".into_bytes(); output.send(&bytes) }!
+    when (counts) { let bytes = "reply".into_bytes(); output.send(&bytes) }
     let handler = FailedWriteHandler { counts }
     let protocol = FailedRead { immediate: read_failed }
     let outcome = if draining {
@@ -218,7 +218,7 @@ fn write_failure(draining: Bool, read_failed: Bool) @suspends {
         Err(ReadAndWrite((read, _))) => read_failed && read == "decode failed",
         _ => false
     }, "write failure interrupts reading and preserves an earlier read error")
-    when (counts) { check.assert(counts.closed == 1, "write failure still cleans up once") }!
+    when (counts) { check.assert(counts.closed == 1, "write failure still cleans up once") }
 }
 fn main() @suspends {
     binary(0); binary(1); binary(2); binary(3); binary(4); binary(5)

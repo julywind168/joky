@@ -2,7 +2,7 @@
 //!
 //! An `Owner` keeps isolated state alive; copyable handles provide access while
 //! that owner remains open. Use `when` for short synchronous reads or updates.
-//! The result distinguishes a committed operation from rejection or access failure.
+//! A block returns its value directly. Writes made before a business error remain visible.
 //!
 //! ```joky
 //! import joky/domain
@@ -18,11 +18,11 @@
 //!     let state = owner.handle()
 //!     when (mut state) {
 //!         state.value += 1
-//!     }!
+//!     }
 //!     assert_eq(
 //!         when (state) {
 //!             state.value
-//!         }!,
+//!         },
 //!         1
 //!     )
 //! }
@@ -190,15 +190,6 @@ impl<T, E> Outcome<T, E> {
             Rejected(error) => Err(rejected(error)),
             Failed(error) => Err(failed(error))
         }
-    }
-}
-
-// Compiler-authored conversion runs after candidate commit or rollback.
-fn __when_outcome<T, E>(value: Result<Result<T, E>, DomainAccessError>) -> Outcome<T, E> {
-    match value {
-        Ok(Ok(value)) => Outcome.Committed(value),
-        Ok(Err(error)) => Outcome.Rejected(error),
-        Err(error) => Outcome.Failed(error)
     }
 }
 
@@ -1906,20 +1897,11 @@ fn finish_when<H, A, R>(
     name: String,
     handles: H,
     input: A
-) @suspends -> Result<R, DomainAccessError> {
+) @suspends -> R {
     let access = pack_value(handles)
     var packet = pack_value(input)
-    let (status, target) = __domain_when(module, name, &access.storage, &mut packet.storage)
-    if status == 6 {
-        return Err(DomainAccessError.OutboxFull(target))
-    }
-    if status == 7 {
-        return Err(DomainAccessError.OutboxClosed(target))
-    }
-    if status != 0 {
-        return Err(access_error(status))
-    }
-    Ok(unpack_value::<R>(&packet))
+    __domain_when(module, name, &access.storage, &mut packet.storage);
+    unpack_value::<R>(&packet)
 }
 
 extern fn __domain_when_paths(
@@ -1935,32 +1917,11 @@ fn finish_paths<H, A, R>(
     name: String,
     handles: H,
     input: A
-) @suspends -> Result<R, DomainAccessError> {
+) @suspends -> R {
     let access = pack_value(handles)
     var packet = pack_value(input)
-    let (status, target) = __domain_when_paths(module, name, &access.storage, &mut packet.storage)
-    if status == 6 {
-        return Err(DomainAccessError.OutboxFull(target))
-    }
-    if status == 7 {
-        return Err(DomainAccessError.OutboxClosed(target))
-    }
-    if status == 8 {
-        return Err(DomainAccessError.Missing(target))
-    }
-    if status == 9 {
-        return Err(DomainAccessError.Aliased(target))
-    }
-    if status == 10 {
-        return Err(DomainAccessError.RetryLimit)
-    }
-    if status == 11 {
-        return Err(DomainAccessError.DirectoryFull(target))
-    }
-    if status != 0 {
-        return Err(access_error(status))
-    }
-    Ok(unpack_value::<R>(&packet))
+    __domain_when_paths(module, name, &access.storage, &mut packet.storage);
+    unpack_value::<R>(&packet)
 }
 
 extern fn __directory_lookup_named(

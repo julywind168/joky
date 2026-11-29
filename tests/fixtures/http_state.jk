@@ -1,3 +1,4 @@
+import joky/task
 import joky/domain
 import joky/http.{type Application, type ContextSource}
 import joky/shutdown
@@ -23,7 +24,7 @@ fn reserve(app: domain.WriteHandle<Stock>, request: http.Request<Context>) @susp
             app.available -= 1
             true
         }
-    }!
+    }
     http.empty(if reserved { http.Status.Created } else { http.Status.Conflict })
 }
 fn main() @suspends {
@@ -36,7 +37,7 @@ fn main() @suspends {
     var listener = tcp.listen("127.0.0.1", 0)!
     println("listening {listener.local_addr()!.port()}")
     http.serve_with(listener, &stop, http.Options.default(), router)!
-    assert(when (app) { app.available }! == 0, "service drained before owner close")
+    assert(when (app) { app.available } == 0, "service drained before owner close")
     owner.close()
-    assert(match when (app) { app.available } { Err(Closed) => true, _ => false }, "owner closed after drain")
+    assert(match isolate { when (app) { app.available } } { Err(_) => true, _ => false }, "owner closed after drain")
 }

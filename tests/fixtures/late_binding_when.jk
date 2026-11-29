@@ -20,14 +20,14 @@ fn hold(directory:domain.DirectoryHandle) @suspends {
         x.n-=amount
         y.n+=amount
         Reply{value:x.n,tag:tag}
-    }.unwrap()
+    }
     assert(reply.value == -160 && reply.tag==18446744073709551615)
-    assert(x.value().unwrap()==-160)
-    assert(y.value().unwrap()==202)
-    match when (x) {x.n} {Err(Incompatible)=>{},_=>{assert(false)}}
+    assert(x.value()==-160)
+    assert(y.value()==202)
+    match isolate { when (x) {x.n} } {Err(_)=>{},_=>{assert(false)}}
 }
 fn probe(directory:domain.DirectoryHandle) @suspends ->Int32 {
-    match domain.lookup::<Room>(directory,1) {Some(a)=>a.value().unwrap(),None=>-1}
+    match domain.lookup::<Room>(directory,1) {Some(a)=>a.value(),None=>-1}
 }
 fn release(directory:domain.DirectoryHandle) @suspends ->Bool {
     match domain.lookup::<Room>(directory,1) {Some(a)=>directory.remove(1,a),None=>false}

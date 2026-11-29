@@ -1,8 +1,9 @@
 //! Complete bounded domain access sets on the existing FIFO executor.
 use super::*;
 use std::time::Instant;
+#[cfg(test)]
+mod in_place_tests;
 pub(super) mod paths;
-pub(super) mod transactions;
 
 pub(super) struct Pair {
     pub(super) handles: Vec<DomainHandle>,
@@ -368,24 +369,12 @@ fn execute_prepared(
         };
         revisions[index] = next;
     }
-    let transactional = pair.method.starts_with("$when/");
-    let mut candidates = if transactional {
-        match transactions::Candidates::capture(domains, &pair.handles, &mutable[..count]) {
-            Ok(candidates) => Some(candidates),
-            Err(error) => {
-                *rejection = Some(access::classify(domains, &pair.handles, &error));
-                return (DomainOutcome::Failed(error), Vec::new(), Vec::new());
-            }
-        }
-    } else {
-        None
-    };
-    let session = transactional.then(|| outbox::Session::enter(domains));
-    let mut accepted = true;
+    let session = pair
+        .method
+        .starts_with("$when/")
+        .then(|| outbox::Session::enter(domains));
     let mut entered = false;
-    let result = if let Some(candidates) = &mut candidates {
-        candidates.invoke(domains, pair, &module, &mutable[..count], &mut entered)
-    } else if count == 1 {
+    let result = if count == 1 {
         let domain = domains.entries.get_mut(&pair.handles[0].sequence).unwrap();
         domain
             .root
@@ -412,7 +401,6 @@ fn execute_prepared(
         )
     }
     .and_then(|words| {
-        accepted = !transactional || transactions::accepts(&pair.info.signature.ret, &words);
         if let Some(output) = &pair.output {
             let words = values::result_words(&pair.info.signature.ret, words)?;
             if !crate::runtime::domain_packet::has_owners(&pair.info.signature.ret) {
@@ -443,17 +431,15 @@ fn execute_prepared(
     });
     let mut batch = session.and_then(outbox::Session::finish);
     let result = result.and_then(|value| {
-        if accepted {
-            if let Some(batch) = &mut batch {
-                if let Err(status) = batch.prepare(domains) {
-                    let token = batch.failed_target.unwrap_or(0);
-                    *rejection = Some(match status {
-                        commits::Status::OutboxFull => access::Rejection::OutboxFull(token),
-                        commits::Status::OutboxClosed => access::Rejection::OutboxClosed(token),
-                        _ => access::Rejection::InvalidAccess,
-                    });
-                    return Err(invalid("Operation outbox publication refused"));
-                }
+        if let Some(batch) = &mut batch {
+            if let Err(status) = batch.prepare(domains) {
+                let token = batch.failed_target.unwrap_or(0);
+                *rejection = Some(match status {
+                    commits::Status::OutboxFull => access::Rejection::OutboxFull(token),
+                    commits::Status::OutboxClosed => access::Rejection::OutboxClosed(token),
+                    _ => access::Rejection::InvalidAccess,
+                });
+                return Err(invalid("Operation outbox publication refused"));
             }
         }
         Ok(value)
@@ -463,51 +449,51 @@ fn execute_prepared(
     let mut groups = Vec::new();
     let outcome = match result {
         Ok(value) => {
-            if accepted {
-                if let Some(candidates) = candidates.take() {
-                    candidates.publish(domains);
-                }
-            }
             for (index, handle) in pair.handles.iter().enumerate() {
-                if accepted && mutable[index] {
+                if mutable[index] {
                     domains.entries.get_mut(&handle.sequence).unwrap().revision = revisions[index];
                 }
             }
-            if accepted {
-                if let Some(staged) = staged {
-                    staged.publish(domains);
-                }
-                if let Some(batch) = &mut batch {
-                    batch.publish();
-                    batch.wake();
-                }
+            if let Some(staged) = staged {
+                staged.publish(domains);
+            }
+            if let Some(batch) = &mut batch {
+                batch.publish();
+                batch.wake();
             }
             DomainOutcome::Value(value)
         }
-        Err(error) if !entered || (transactional && error.code() == ErrorCode::ResourceLimit) => {
+        Err(error) if !entered => {
             *rejection = Some(access::classify(domains, &pair.handles, &error));
             DomainOutcome::Failed(error)
         }
-        Err(error) if transactional => DomainOutcome::Failed(error),
         Err(error) => {
             // A failed short operation is not rollback. Every writable participant
             // is isolated; shared-read participants and unrelated domains survive.
             for (index, handle) in pair.handles.iter().enumerate() {
                 if mutable[index] {
-                    let domain = domains.entries.get_mut(&handle.sequence).unwrap();
-                    domain.root = None;
-                    domain.failure = Some(error.clone());
-                    groups.extend(domain.tasks.values().map(|task| task.group.clone()));
-                    jobs.extend(
-                        domains
-                            .finish_pending(handle.sequence, DomainOutcome::Failed(error.clone())),
-                    );
+                    isolate_write(domains, handle.sequence, &error, &mut jobs, &mut groups);
                 }
             }
             DomainOutcome::Failed(error)
         }
     };
     (outcome, jobs, groups)
+}
+
+pub(super) fn isolate_write(
+    domains: &mut Domains,
+    id: u64,
+    error: &Error,
+    jobs: &mut Vec<TaskId>,
+    groups: &mut Vec<TaskGroup>,
+) {
+    if let Some(domain) = domains.entries.get_mut(&id) {
+        domain.root = None;
+        domain.failure = Some(error.clone());
+        groups.extend(domain.tasks.values().map(|task| task.group.clone()));
+        jobs.extend(domains.finish_pending(id, DomainOutcome::Failed(error.clone())));
+    }
 }
 
 #[cfg(test)]

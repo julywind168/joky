@@ -1247,7 +1247,7 @@ fn state_domains_when_access_boundaries_run_in_all_backends() {
                 source.push_str(&format!("mem.swap(&mut h0.text,&mut h{i}.text); "));
             }
         }
-        source.push_str("h0.n}; assert(r.unwrap()==1) ");
+        source.push_str("h0.n}; assert(r==1) ");
 
         source.push_str("} ");
     }
@@ -1415,7 +1415,7 @@ fn state_domains_when_capture_limits_include_the_outer_packet() {
             .map(|i| format!("f{i}:1"))
             .collect::<Vec<_>>()
             .join(",");
-        let code = format!("struct P{index}{{{names}}} fn run{index}() @suspends {{let o=domain.create(make,1); let h=o.handle(); let p=P{index}{{{values}}}; let r=when(h){{p.f0+h.n}}; assert(r.unwrap()==2)}}");
+        let code = format!("struct P{index}{{{names}}} fn run{index}() @suspends {{let o=domain.create(make,1); let h=o.handle(); let p=P{index}{{{values}}}; let r=when(h){{p.f0+h.n}}; assert(r==2)}}");
         if fields == 63 {
             accepted.push_str(&code);
         } else {
@@ -1435,14 +1435,17 @@ fn state_domains_when_capture_limits_include_the_outer_packet() {
 #[cfg(unix)]
 fn state_domains_when_imported_blocks_and_body_failures_match_backends() {
     let work = Workspace::new();
-    work.write("room.jk", r#"import joky/domain
+    work.write(
+        "room.jk",
+        r#"import joky/domain
 #state pub struct S{pub n:Int32}
 pub fn make(n:Int32)->S{S{n:n}}
 impl S {pub fn value(&self)->Int32{self.n}}
-pub fn probe(h:domain.ReadHandle<S>) @suspends ->Int32{h.value().unwrap()}
-pub fn update(h:domain.WriteHandle<S>,n:Int32) @suspends ->Int32 {when "更新"(mut h){h.n+=n;h.n}.unwrap()}
-"#);
-    work.write("imports.jk", "import room import joky/domain fn main() @suspends ->Int32 {let o=domain.create(room.make,1); room.update(o.handle(),2); room.probe(o.read_handle())+o.read_handle().value().unwrap()}");
+pub fn probe(h:domain.ReadHandle<S>) @suspends ->Int32{h.value()}
+pub fn update(h:domain.WriteHandle<S>,n:Int32) @suspends ->Int32 {when "更新"(mut h){h.n+=n;h.n}}
+"#,
+    );
+    work.write("imports.jk", "import room import joky/domain fn main() @suspends ->Int32 {let o=domain.create(room.make,1); room.update(o.handle(),2); room.probe(o.read_handle())+o.read_handle().value()}");
     work.assert_all_backends("imports.jk", &[], b"", 6);
     work.write("failure.jk", "import room import joky/domain fn main() @suspends {let a=domain.create(room.make,1); let b=domain.create(room.make,2); let x=a.handle(); let y=b.handle(); let zero=0; let _ = when(mut x,mut y){x.n=10; y.n=20; x.n/zero};}");
     for args in [

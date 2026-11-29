@@ -91,8 +91,10 @@ impl Paths {
     pub(in super::super) fn accesses(
         &self,
         domains: &Domains,
-    ) -> Result<Vec<(u64, bool, bool)>, Rejection> {
-        let selection = self.select(domains)?;
+    ) -> Result<Option<parallel::Access>, Rejection> {
+        let Some(selection) = self.select_available(domains)? else {
+            return Ok(None);
+        };
         let mut accesses = Vec::new();
         for (handle, ty) in selection.handles.iter().zip(&self.info.signature.params) {
             if handle.sequence != 0 {
@@ -104,9 +106,14 @@ impl Paths {
                 accesses.push((descriptor[3], true, descriptor[0] & 4 != 0));
             }
         }
-        Ok(accesses)
+        Ok(Some(accesses))
     }
     fn select(&self, domains: &Domains) -> Result<Selection, Rejection> {
+        self.select_available(domains)?
+            .ok_or(Rejection::InvalidAccess)
+    }
+    // An absent live root is on a worker. Re-resolve its dependent key after the grant returns.
+    fn select_available(&self, domains: &Domains) -> Result<Option<Selection>, Rejection> {
         let mut handles: Vec<DomainHandle> = Vec::with_capacity(self.descriptors.len());
         let mut creations: Vec<(usize, u64, directory::Key)> = Vec::new();
         for (i, descriptor) in self.descriptors.iter().enumerate() {
@@ -147,6 +154,9 @@ impl Paths {
                     let domain = domains
                         .get(handle)
                         .map_err(|e| access::classify(domains, &[handle], &e))?;
+                    let Some(root) = domain.root.as_ref() else {
+                        return Ok(None);
+                    };
                     let key = if kind == 1 {
                         Type::UInt64
                     } else {
@@ -157,9 +167,7 @@ impl Paths {
                     // SAFETY: the root is live, the lane was checked above, and
                     // the registry borrow prevents publication during resolution.
                     unsafe {
-                        let mut pointer = (domain.root.as_ref().unwrap().scalar_pointer()
-                            as *const u8)
-                            .add(offset as usize);
+                        let mut pointer = (root.scalar_pointer() as *const u8).add(offset as usize);
                         let present = if option_key {
                             match pointer.cast::<i32>().read_unaligned() {
                                 0 => false,
@@ -209,11 +217,11 @@ impl Paths {
             };
             let Some(handle) = handle else {
                 if optional != 0 {
-                    return Ok(Selection {
+                    return Ok(Some(Selection {
                         handles,
                         branch: "missing",
                         creations,
-                    });
+                    }));
                 }
                 return Err(Rejection::Missing(i as u64));
             };
@@ -242,11 +250,11 @@ impl Paths {
                             .mutable)
                 {
                     if self.alias && i + 1 == self.descriptors.len() {
-                        return Ok(Selection {
+                        return Ok(Some(Selection {
                             handles,
                             branch: "alias",
                             creations,
-                        });
+                        }));
                     }
                     return Err(Rejection::Aliased((j * 64 + i) as u64));
                 }
@@ -256,11 +264,11 @@ impl Paths {
                 creations.push(pending);
             }
         }
-        Ok(Selection {
+        Ok(Some(Selection {
             handles,
             branch: "",
             creations,
-        })
+        }))
     }
     fn entry(&self, branch: &str) -> Result<(String, FunctionInfo), Rejection> {
         let name = if branch.is_empty() {
@@ -287,7 +295,7 @@ pub(in super::super) fn submit(
     input: Vec<u64>,
     output: ValueOutput,
     limits: InterpreterLimits,
-) -> Result<DomainRequest, Rejection> {
+) -> Result<Option<DomainRequest>, Rejection> {
     let Packet {
         descriptors,
         keys,
@@ -330,7 +338,9 @@ pub(in super::super) fn submit(
         }
     }
     let domains = registry.borrow();
-    let selection = paths.select(&domains)?;
+    let Some(selection) = paths.select_available(&domains)? else {
+        return Ok(None);
+    };
     let (method, info) = paths.entry(selection.branch)?;
     if crate::core::state_domain::access_count(&info) != selection.handles.len() {
         return Err(Rejection::InvalidAccess);
@@ -397,6 +407,7 @@ pub(in super::super) fn submit(
         }),
         extra,
     )
+    .map(Some)
     .map_err(|e| Rejection::from_error(&e))
 }
 

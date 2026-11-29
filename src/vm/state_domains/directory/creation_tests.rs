@@ -9,12 +9,12 @@ impl S { #every(10ms) fn tick(&mut self) {self.value+=1} }
 fn make()->S {S{value:10}}
 fn read(s:&S)->Int32 {s.value}
 fn empty(s:&S)->Bool {s.value==0}
-fn operation(routes:domain.DirectoryHandle,delta:Int32,reject:Bool) @suspends ->Int32 {
+fn operation(routes:domain.DirectoryHandle,delta:Int32,reject:Bool) @suspends ->Result<Int32,Int32> {
     when "create" (mut room:S=routes.get_or_stage("room",make())) {
         room.value+=delta
         let result:Result<Int32,Int32>=if reject {Err(7)} else {Ok(room.value)}
         result
-    }.unwrap()
+    }
 }"#;
 const ENTRY: &str = "$when/named/4:main/9:operation/6:637265617465";
 struct ManualClock(Cell<Instant>);
@@ -53,7 +53,8 @@ fn submit(
         },
         vm.interpreter_limits(),
     )
-    .unwrap();
+    .unwrap()
+    .expect("available path roots");
     (request, output)
 }
 fn read(vm: &VmEngine, handle: DomainHandle) -> i32 {
@@ -124,7 +125,7 @@ fn state_domains_creation_serializes_names_and_publishes_owners_and_timers_once(
     }
 }
 #[test]
-fn state_domains_creation_rolls_back_timers_on_rejection_cancellation_and_partial_admission() {
+fn state_domains_creation_keeps_timers_on_business_error_and_reclaims_failed_admissions() {
     for mode in [VmMode::Jit, VmMode::Interpreter] {
         for action in ["reject", "cancel", "closed", "task_limit", "constructor"] {
             let source = if action == "task_limit" {
@@ -158,6 +159,14 @@ fn state_domains_creation_rolls_back_timers_on_rejection_cancellation_and_partia
                 "reject" => {
                     assert!(rejection.is_none());
                     assert_eq!(*output.borrow(), vec![1, 0, 7]);
+                    assert_eq!(vm.task_count(), 1);
+                    let token = table.table.borrow().entries[0].token;
+                    assert!(remove_key(
+                        &vm.domains,
+                        table.token,
+                        &Key::Name("room".into()),
+                        token
+                    ));
                 }
                 "constructor" => {
                     assert!(rejection.is_none());
@@ -192,8 +201,8 @@ fn state_domains_creation_budgets_fail_before_any_root_or_route_is_published() {
             .unwrap();
             let (mut request, _) = submit(&vm, vm.current.as_ref().unwrap(), table.token, false);
             vm.poll_tasks(10000).unwrap();
-            let (_, rejection) = request.take_access_result().unwrap();
-            if rejection.is_none() {
+            let (outcome, rejection) = request.take_access_result().unwrap();
+            if matches!(outcome, DomainOutcome::Value(_)) {
                 let token = table.table.borrow().entries[0].token;
                 assert!(remove_key(
                     &vm.domains,
@@ -203,7 +212,10 @@ fn state_domains_creation_budgets_fail_before_any_root_or_route_is_published() {
                 ));
                 completed = true;
             } else {
-                assert_eq!(rejection, Some(access::Rejection::ResourceLimit));
+                assert!(
+                    matches!(outcome, DomainOutcome::Failed(ref e) if e.code() == ErrorCode::ResourceLimit)
+                        || rejection == Some(access::Rejection::ResourceLimit)
+                );
             }
             assert_eq!(vm.task_count(), 0);
             assert_eq!(vm.domains.borrow().entries.len(), 0);

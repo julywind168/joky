@@ -120,7 +120,7 @@ fn direct_parallel_domains_reject_dynamic_paths_and_periodic_entries() {
         fn path() @suspends {
             let directory = domain.directory(1)
             let routes = directory.handle()
-            when (stock: Stock = routes[1]) { stock.count }!;
+            when (stock: Stock = routes[1]) { stock.count };
         }
         fn periodic() @suspends { domain.create(clock, 0).close() }
     "#,

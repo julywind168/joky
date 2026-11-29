@@ -35,13 +35,13 @@ impl State {
     fn replace(&mut self,text:String)->String {mem.replace(&mut self.text,text)}
 }
 fn verify_values(x:domain.WriteHandle<State>,y:domain.WriteHandle<State>) @suspends {
-    assert(x.value().unwrap() == "初始🙂")
+    assert(x.value() == "初始🙂")
     let input="跨域\0文本🙂"
-    assert(x.replace(input.clone()).unwrap() == "初始🙂")
+    assert(x.replace(input.clone()) == "初始🙂")
     assert(input == "跨域\0文本🙂")
     let large="大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂大🙂"
-    assert(x.replace(large.clone()).unwrap() == input)
-    assert(x.replace(input.clone()).unwrap() == large)
+    assert(x.replace(large.clone()) == input)
+    assert(x.replace(input.clone()) == large)
     let captured="captured"
     let extra="extra"
     var captured_count=0
@@ -50,11 +50,11 @@ fn verify_values(x:domain.WriteHandle<State>,y:domain.WriteHandle<State>) @suspe
         assert(captured_count==1 && extra == "extra")
         edit(y,captured)
         (x.text.clone(),y.text.clone())
-    }.unwrap()
+    }
     let (first,second)=result
     assert(first == input && second == "captured")
     let absent:Option<String>=Option.None
-    assert(when(x){absent}.unwrap().is_none())
+    assert(when(x){absent}.is_none())
     match domain.write_to(x,update,Input{text:"unused",optional:Option.Some("business error")}).unwrap() {
         Err(Rejected(reason))=>assert(reason == "business error"),_=>assert(false)
     }
@@ -78,14 +78,14 @@ fn verify_snapshots(x:domain.WriteHandle<State>,y:domain.WriteHandle<State>) @su
     let candidate=domain.edit_snapshot(snap,x,edit,"edited")
     let candidate=domain.edit_candidate(candidate,y,edit,"")
     var receipt=domain.commit_set(candidate); assert(receipt.wait().is_ok())
-    assert(x.value().unwrap() == "edited" && y.value().unwrap() == "")
+    assert(x.value() == "edited" && y.value() == "")
 }
 fn verify_timer(x:domain.WriteHandle<State>) @suspends {
     let timer=domain.timer(); let t=timer.handle()
     domain.every(t,x,1ms,tick,"repeated🙂").unwrap()
     while domain.read_from(x.read_only(),count).unwrap()<3 {task.sleep(1ms)}
     t.cancel(); timer.close()
-    assert(x.value().unwrap() == "repeated🙂")
+    assert(x.value() == "repeated🙂")
 }
 fn lifecycle() @suspends ->Int32 {
     let a=domain.create(make,"初始🙂"); let b=domain.create(make,"")
@@ -93,7 +93,7 @@ fn lifecycle() @suspends ->Int32 {
     verify_values(x,y); verify_snapshots(x,y); verify_timer(x)
     race {pending(x),ready()};
     a.close()
-    match x.replace("closed input") {Err(Closed)=>{},_=>assert(false)}
+    match isolate { x.replace("closed input") } {Err(_)=>{},_=>assert(false)}
     b.close()
     24
 }

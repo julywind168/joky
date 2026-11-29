@@ -421,56 +421,6 @@ impl FunctionPlan {
             .collect()
     }
 
-    fn when_result(&self, result: &Type, types: &TypeRegistry) -> Result<Type, Error> {
-        if let Type::Enum(e) = result {
-            if types.standard_success_variant(e.id) == Some("Ok") {
-                let context = self.generics.borrow();
-                let helper = context
-                    .templates
-                    .get("joky/domain.__when_outcome")
-                    .ok_or_else(|| {
-                        type_error(
-                            &self.current_span,
-                            ErrorCode::InvalidCall,
-                            "when requires joky/domain",
-                        )
-                    })?;
-                let substitutions = helper
-                    .type_params
-                    .iter()
-                    .zip(&e.arguments)
-                    .map(|(p, a)| (p.id, a.as_type().unwrap().clone()))
-                    .collect();
-                return crate::core::types::substitute(&helper.ret_ty, &substitutions, types);
-            }
-        }
-        self.when_access_result(result, types)
-    }
-
-    fn when_access_result(&self, result: &Type, types: &TypeRegistry) -> Result<Type, Error> {
-        let context = self.generics.borrow();
-        let adapter = context
-            .templates
-            .values()
-            .find(|f| {
-                matches!(
-                    f.compiler_intrinsic,
-                    Some(CompilerIntrinsic::DomainWhenFinish)
-                )
-            })
-            .ok_or_else(|| {
-                type_error(
-                    &self.current_span,
-                    ErrorCode::InvalidCall,
-                    "when requires joky/domain",
-                )
-            })?;
-        let substitutions = [(adapter.type_params[2].id, result.clone())]
-            .into_iter()
-            .collect();
-        crate::core::types::substitute(&adapter.ret_ty, &substitutions, types)
-    }
-
     pub(super) fn when_hint(
         &self,
         block: &When,
@@ -482,8 +432,7 @@ impl FunctionPlan {
         for p in self.when_parameters(block, vars).ok()? {
             local.insert(p.name, payload_binding(&p.ty, 0));
         }
-        let ret = self.bound_hint(&block.body, &local, functions, types)?;
-        self.when_result(&ret, types).ok()
+        self.bound_hint(&block.body, &local, functions, types)
     }
 
     fn prepare_when(
@@ -590,32 +539,9 @@ impl FunctionPlan {
                 "when captures require a bounded value packet (64 contract members, 64 lanes, 8 aggregate levels)",
             ));
         }
-        let expected_body = expected
-            .and_then(|ty| match ty {
-                Type::Enum(e) if e.name == "joky/result.Result" => {
-                    e.arguments.first().and_then(|a| a.as_type()).cloned()
-                }
-                Type::Enum(e) if types.standard_success_variant(e.id) == Some("Committed") => {
-                    let context = self.generics.borrow();
-                    let helper = context.templates.get("joky/domain.__when_outcome")?;
-                    let Type::Enum(access) = &helper.params[0].ty else {
-                        return None;
-                    };
-                    let body = access.arguments.first()?.as_type()?;
-                    let substitutions = helper
-                        .type_params
-                        .iter()
-                        .zip(&e.arguments)
-                        .map(|(p, a)| Some((p.id, a.as_type()?.clone())))
-                        .collect::<Option<_>>()?;
-                    crate::core::types::substitute(body, &substitutions, types).ok()
-                }
-                _ => None,
-            })
-            .filter(|ty| self.when_result(ty, types).ok().as_ref() == expected);
         let ret = shared
             .map(|(s, _)| s.ret.clone())
-            .or(expected_body)
+            .or_else(|| expected.filter(|ty| self.domain_value(ty)).cloned())
             .or_else(|| self.bound_hint(&block.body, &local, functions, types))
             .ok_or_else(|| {
                 type_error(
@@ -994,13 +920,6 @@ impl FunctionPlan {
         else {
             unreachable!()
         };
-        let result_ty = self.when_access_result(&ret, types)?;
-        let outcome_args = match &ret {
-            Type::Enum(e) if types.standard_success_variant(e.id) == Some("Ok") => {
-                Some(e.arguments.clone())
-            }
-            _ => None,
-        };
         let name = {
             let mut c = self.generics.borrow_mut();
             let adapter = c
@@ -1017,10 +936,14 @@ impl FunctionPlan {
                 .unwrap();
             c.instantiate(
                 &adapter,
-                vec![handles.clone().into(), input.clone().into(), ret.into()],
+                vec![
+                    handles.clone().into(),
+                    input.clone().into(),
+                    ret.clone().into(),
+                ],
                 crate::FunctionSignature::new(
                     vec![module.ty.clone(), Type::String, handles, input],
-                    result_ty.clone(),
+                    ret.clone(),
                 ),
                 self.instantiation_depth + 1,
                 block.span,
@@ -1029,54 +952,27 @@ impl FunctionPlan {
         let mut args = vec![Some(module), text];
         extend_argument(&mut args, Some(handle_slot));
         extend_argument(&mut args, Some(input_slot));
-        let result = self.slot(result_ty)?;
+        let result = if ret == Type::Unit {
+            None
+        } else {
+            Some(self.slot(ret)?)
+        };
+        if let Some(dst) = result.as_ref().filter(|s| s.ty.is_place()) {
+            self.emit(Op::Place(PlaceOp::Allocate(dst.clone())));
+        }
         let state = self.state_count;
         self.state_count += 1;
         self.emit(Op::Call {
             indirect: None,
             name,
             args,
-            result: Some(result.clone()),
+            result: result.clone(),
             state: Some(state),
         });
-        if result.ty.is_owner() {
-            self.register_owner(result.clone(), None);
+        if let Some(slot) = result.as_ref().filter(|s| s.ty.is_owner()) {
+            self.register_owner(slot.clone(), None);
         }
-        if let Some(type_args) = outcome_args {
-            let mut local = vars.clone();
-            local.insert(
-                "$when.result".into(),
-                Binding {
-                    definition: None,
-                    slot: Some(result),
-                    mutable: false,
-                    place: None,
-                },
-            );
-            let helper = "joky/domain.__when_outcome";
-            let scope = self.scope.clone();
-            Arc::make_mut(&mut self.scope)
-                .functions
-                .insert(helper.into(), helper.into());
-            let flow = self.expr(
-                &Expr::Call {
-                    callee: helper.into(),
-                    type_args,
-                    args: vec![Expr::Ident {
-                        name: "$when.result".into(),
-                        span: block.span,
-                    }],
-                    span: block.span,
-                },
-                &mut local,
-                functions,
-                suspends,
-                types,
-            );
-            self.scope = scope;
-            return flow;
-        }
-        Ok(Flow::Value(Some(result)))
+        Ok(Flow::Value(result))
     }
 }
 

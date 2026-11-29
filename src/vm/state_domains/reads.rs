@@ -5,16 +5,6 @@ pub(super) struct Charge {
     bytes: usize,
 }
 impl Charge {
-    pub(super) fn resize(&mut self, bytes: usize) -> Result<(), Error> {
-        if bytes > self.bytes {
-            self.budget.charge(bytes - self.bytes)?;
-        } else {
-            self.budget.refund(self.bytes - bytes);
-        }
-        self.bytes = bytes;
-        Ok(())
-    }
-
     pub(super) fn new(budget: std::sync::Arc<Budget>, bytes: usize) -> Result<Self, Error> {
         budget.charge(bytes)?;
         Ok(Self { budget, bytes })

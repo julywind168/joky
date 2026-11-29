@@ -79,10 +79,10 @@ impl Stock {
     }
 }
 fn begin(stock: domain.WriteHandle<Stock>, request: Request, now: UInt64) @suspends -> Admission {
-    when (mut stock) { stock.begin(request, now) }!
+    when (mut stock) { stock.begin(request, now) }
 }
 fn finish(stock: domain.WriteHandle<Stock>, ticket: UInt64, decision: Decision, now: UInt64) @suspends -> Reply {
-    when (mut stock) { stock.settle(ticket, decision, now) }!
+    when (mut stock) { stock.settle(ticket, decision, now) }
 }
 fn eligibility(decision: Decision) @suspends -> Decision {
     task.yield_now()
@@ -101,13 +101,13 @@ fn abandoned(stock: domain.WriteHandle<Stock>, request: Request) @suspends {
     finish(stock, ticket, Decision.Accept, 101);
 }
 fn stop_after_reservation(stock: domain.ReadHandle<Stock>) @suspends {
-    while when (stock) { stock.reserved == 0 }! { task.yield_now() }
+    while when (stock) { stock.reserved == 0 } { task.yield_now() }
 }
 fn assert_stock(stock: domain.ReadHandle<Stock>, available: Int32, sold: Int32, reserved: Int32) @suspends {
     assert(when (stock) {
         stock.available == available && stock.sold == sold && stock.reserved == reserved &&
             stock.available + stock.sold + stock.reserved == 100
-    }!, "stock conservation")
+    }, "stock conservation")
 }
 fn demo(_: Unit) @suspends {
     let owner = domain.create(make_stock, {})
@@ -147,8 +147,8 @@ fn demo(_: Unit) @suspends {
 
     race { abandoned(stock, fresh), stop_after_reservation(read) }
     assert_stock(read, 85, 10, 5)
-    let old = when (stock) { stock.next_id - 1 }!
-    when (mut stock) { stock.expire(110) }!
+    let old = when (stock) { stock.next_id - 1 }
+    when (mut stock) { stock.expire(110) }
     assert(begin(stock, fresh, 110) is Return(Expired), "retry after hold expiry")
     let next = match begin(stock, other, 111) { Start(id) => id, _ => panic("fresh hold") }
     assert(finish(stock, old, Decision.Accept, 112) is Expired, "ignore late reply")

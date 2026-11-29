@@ -32,12 +32,12 @@ fn main() @suspends {
     let stateful=vm.Vm.new()
     stateful.require::<domain.DirectoryHandle,Unit>("initialize")!
     stateful.require::<domain.DirectoryHandle,Int32>("read")!
-    stateful.load_source("import joky/domain struct S{{n:Int32}} fn make(n:Int32)->S{{S{{n:n}}}} fn initialize(d:domain.DirectoryHandle) @suspends {{d.insert_owned(1,domain.create(make,7))!}} fn read(d:domain.DirectoryHandle) @suspends ->Int32{{let h=domain.lookup_write::<S>(d,1)!; when(h){{h.n}}!}}")!
+    stateful.load_source("import joky/domain struct S{{n:Int32}} fn make(n:Int32)->S{{S{{n:n}}}} fn initialize(d:domain.DirectoryHandle) @suspends {{d.insert_owned(1,domain.create(make,7))!}} fn read(d:domain.DirectoryHandle) @suspends ->Int32{{let h=domain.lookup_write::<S>(d,1)!; when(h){{h.n}}}}")!
     let roots=domain.directory(1)
     stateful.call::<domain.DirectoryHandle,Unit>("initialize",roots.handle())
     rejected(stateful.publish_source("import joky/domain fn initialize(d:domain.DirectoryHandle) @suspends {{}} fn read(d:domain.DirectoryHandle) @suspends ->Int32{{99}}"))
-    stateful.publish_source("import joky/domain struct S{{n:Int32}} fn make(n:Int32)->S{{S{{n:n}}}} fn initialize(d:domain.DirectoryHandle) @suspends {{}} fn read(d:domain.DirectoryHandle) @suspends ->Int32{{let h=domain.lookup_write::<S>(d,1)!; when \"read\"(h){{h.n}}!}}")!
+    stateful.publish_source("import joky/domain struct S{{n:Int32}} fn make(n:Int32)->S{{S{{n:n}}}} fn initialize(d:domain.DirectoryHandle) @suspends {{}} fn read(d:domain.DirectoryHandle) @suspends ->Int32{{let h=domain.lookup_write::<S>(d,1)!; when \"read\"(h){{h.n}}}}")!
     rejected(stateful.publish_source("import joky/domain struct S{{n:Int32}} fn make(n:Int32)->S{{S{{n:n}}}} fn initialize(d:domain.DirectoryHandle) @suspends {{}} fn read(d:domain.DirectoryHandle) @suspends ->Int32{{99}}"))
-    rejected(stateful.publish_source("import joky/domain struct S{{n:Int32}} fn make(n:Int32)->S{{S{{n:n}}}} fn initialize(d:domain.DirectoryHandle) @suspends {{}} fn read(d:domain.DirectoryHandle) @suspends ->Int32{{let h=domain.lookup_write::<S>(d,1)!; let delta=1; when \"read\"(h){{h.n+delta}}!}}"))
+    rejected(stateful.publish_source("import joky/domain struct S{{n:Int32}} fn make(n:Int32)->S{{S{{n:n}}}} fn initialize(d:domain.DirectoryHandle) @suspends {{}} fn read(d:domain.DirectoryHandle) @suspends ->Int32{{let h=domain.lookup_write::<S>(d,1)!; let delta=1; when \"read\"(h){{h.n+delta}}}}"))
     check.assert(stateful.call::<domain.DirectoryHandle,Int32>("read",roots.handle())==7,"omitted live schema preserves entry and domain code together")
 }

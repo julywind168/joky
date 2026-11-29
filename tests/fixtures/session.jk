@@ -20,7 +20,7 @@ impl session.Handler for Context {
         when "line" (mut counts) {
             counts.lines += 1
             if !quit && !fail { output.send(&bytes) }
-        }!
+        }
         check.assert(!fail, "intentional line handler failure")
         !quit
     }
@@ -32,7 +32,7 @@ impl session.Handler for Context {
             // Cleanup runs before the connection releases its queue owner.
             let bytes = "".into_bytes()
             output.send(&bytes)
-        }!
+        }
         task.yield_now()
         check.assert(!self.fail_close, "intentional close handler failure")
     }
@@ -85,7 +85,7 @@ fn run(scenario: UInt64) @suspends {
     }
     check.assert(ctx.reply == "pong\n", "handler remains owned by the caller")
     let counts = owner.handle()
-    let (lines, closed_count) = when (counts) { (counts.lines, counts.closed) }!
+    let (lines, closed_count) = when (counts) { (counts.lines, counts.closed) }
     check.assert(closed_count == if scenario == 3 || scenario == 4 { 0 } else { 1 }, "normal cleanup runs once; parent cancellation is structural")
     check.assert(lines == if scenario == 0 { 2 } else if scenario >= 4 { 1 } else { 0 }, "oversize and idle expiry do not invoke commands")
 }

@@ -358,7 +358,7 @@ fn outbox_large_batches_aggregate_targets_and_preserve_each_fifo() {
 }
 
 #[test]
-fn state_domains_when_messages_rollback_on_traps_limits_and_business_rejection() {
+fn state_domains_when_business_errors_deliver_messages_and_traps_discard_them() {
     const SOURCE: &str = r#"
 import joky/domain import joky/outbox
 struct S { n:Int32 }
@@ -390,16 +390,15 @@ fn operation(h:domain.WriteHandle<S>,target:outbox.Handle,zero:Int32) @suspends 
             let owner = vm
                 .create_domain("make", &[InstanceValue::Int32(7)])
                 .unwrap();
-            // Rollback is policy-independent: keep the Reject queue alongside Disconnect.
+            // Exercise both Reject and Disconnect queues.
             let control = disconnect.then(|| create(&vm.domains, 1, 0).unwrap());
             let queue = match &control {
                 Some(control) => {
-                    create_with_control(&vm.domains, 1, 0, Some(control.token)).unwrap()
+                    create_with_control(&vm.domains, 1, 32, Some(control.token)).unwrap()
                 }
                 None => create(&vm.domains, 2, 32).unwrap(),
             };
             let baseline = vm.domains.borrow().budget.bytes.get();
-            let live = crate::runtime::arena::LIVE.with(Cell::get);
             let output = Rc::new(RefCell::new(vec![0; 3]));
             let mut request = pairs::submit_values(
                 &vm.domains,
@@ -436,26 +435,34 @@ fn operation(h:domain.WriteHandle<S>,target:outbox.Handle,zero:Int32) @suspends 
                 );
                 assert!(rejection.is_none());
             } else {
-                assert_eq!(rejection, Some(access::Rejection::ResourceLimit), "{case}");
+                assert!(
+                    matches!(result, DomainOutcome::Failed(ref error) if error.code() == ErrorCode::ResourceLimit),
+                    "{case}: {result:?}"
+                );
             }
             drop(request);
-            assert!(queue.queue.borrow().messages.is_empty(), "{case}");
-            assert!(!queue.queue.borrow().overflowed, "{case}");
+            assert_eq!(
+                queue.queue.borrow().messages.len(),
+                usize::from(case == "reject"),
+                "{case}"
+            );
+            assert!(!queue.queue.borrow().overflowed);
             if let Some(control) = &control {
-                assert!(!control.queue.borrow().closed, "{case}");
+                assert!(!control.queue.borrow().closed);
             }
-            assert_eq!(vm.domain_revision(owner.read_handle()).unwrap(), 0);
-            assert_eq!(vm.domains.borrow().budget.bytes.get(), baseline, "{case}");
-            assert_eq!(crate::runtime::arena::LIVE.with(Cell::get), live, "{case}");
-            vm.set_domain_limits(Default::default()).unwrap();
-            let mut read = vm
-                .queue_domain_call(owner.read_handle(), "read", &[])
-                .unwrap();
-            vm.poll_tasks(1000).unwrap();
-            assert!(matches!(
-                read.take_result(),
-                Some(DomainOutcome::Value(InstanceValue::Int32(7)))
-            ));
+            if case == "reject" {
+                assert_eq!(vm.domain_revision(owner.read_handle()).unwrap(), 1);
+                let mut read = vm
+                    .queue_domain_call(owner.read_handle(), "read", &[])
+                    .unwrap();
+                vm.poll_tasks(1000).unwrap();
+                assert!(matches!(
+                    read.take_result(),
+                    Some(DomainOutcome::Value(InstanceValue::Int32(8)))
+                ));
+            } else if case != "allocation" {
+                assert!(vm.domain_revision(owner.read_handle()).is_err());
+            }
             drop((queue, control));
             owner.close();
             assert_eq!(vm.domains.borrow().usage(), (0, 0, 0, 0));
@@ -515,7 +522,7 @@ impl session.Handler for MemberHandler {{
     fn on_message(&self, _text:String) @suspends @noescape ->Bool {{ {keep_reading} }}
     fn on_close(&self) @suspends @noescape {{
         let member=self.member
-        when(mut member) {{ member.live=false; member.closed+=1 }}!
+        when(mut member) {{ member.live=false; member.closed+=1 }}
     }}
 }}
 fn main() @suspends ->Int32 {{
@@ -530,7 +537,7 @@ fn main() @suspends ->Int32 {{
     let member=owner.handle()
     let handler=MemberHandler{{member}}
     {run}
-    when(member) {{ if !member.live && member.closed==1 {{42}} else {{0}} }}!
+    when(member) {{ if !member.live && member.closed==1 {{42}} else {{0}} }}
 }}
 "#
         ))

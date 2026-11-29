@@ -14,10 +14,10 @@ impl session.Handler for Context {
     fn on_message(&self, _text: String) @suspends @noescape -> Bool {
         let counts = self.counts
         let output = self.output
-        when(mut counts) { counts.lines += 1; let bytes = "first\n".into_bytes(); output.send(&bytes) }!
+        when(mut counts) { counts.lines += 1; let bytes = "first\n".into_bytes(); output.send(&bytes) }
         self.stop.request();
         task.sleep(if self.slow { 60s } else { 1ms })
-        when(mut counts) { let bytes = "last\n".into_bytes(); output.send(&bytes) }!
+        when(mut counts) { let bytes = "last\n".into_bytes(); output.send(&bytes) }
         true
     }
     fn on_close(&self) @suspends @noescape {
@@ -27,7 +27,7 @@ impl session.Handler for Context {
             counts.closed += 1
             let bytes = "late\n".into_bytes()
             output.send(&bytes)
-        }!
+        }
     }
 }
 fn deadline(stop: &shutdown.Controller) @suspends { stop.wait(); task.sleep(2ms) }
@@ -63,7 +63,7 @@ fn scenario(which: Int32) @suspends {
     let ctx = Context { counts: owner.handle(), output: connection.output(), stop, slow: which == 2 }
     join { server(connection, stream, &ctx), peer(remote, which) }
     let counts = owner.handle()
-    let (lines, closed) = when(counts) { (counts.lines, counts.closed) }!
+    let (lines, closed) = when(counts) { (counts.lines, counts.closed) }
     check.assert(lines == if which == 1 { 0 } else { 1 }, "no second request after shutdown")
     check.assert(closed == if which == 2 { 0 } else { 1 }, "normal cleanup once; hard cancel skips callback")
 }

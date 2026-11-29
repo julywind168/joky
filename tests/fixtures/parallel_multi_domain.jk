@@ -1,3 +1,4 @@
+import joky/task
 import joky/domain
 
 #state
@@ -8,15 +9,15 @@ fn transfer(src: domain.WriteHandle<Account>, dst: domain.WriteHandle<Account>, 
     when (mut src, mut dst) {
         src.balance -= amount
         dst.balance += amount
-    }!
+    }
 }
 
-// The worker test holds each candidate here until both disjoint transfers arrive.
+// The worker test holds each worker here until both disjoint transfers arrive.
 fn independent(src: domain.WriteHandle<Account>, dst: domain.WriteHandle<Account>) @suspends {
     when "r8probe" (mut src, mut dst) {
         src.balance -= 1
         dst.balance += 1
-    }!
+    }
 }
 
 fn main() @suspends {
@@ -32,22 +33,24 @@ fn main() @suspends {
     join { independent(a, b), independent(c, d) };
     join { transfer(a, b, 3), transfer(b, a, 2) };
     let rejected = when (mut a, mut b) {
-        a.balance -= 50
-        b.balance += 50
-        let decision: Result<Unit, String> = Err("overdraft")
+        let decision: Result<Unit, String> = if a.balance < 50 { Err("overdraft") } else {
+            a.balance -= 50
+            b.balance += 50
+            Ok({})
+        }
         decision
     }
-    assert(match rejected { Rejected(reason) => reason == "overdraft", _ => false }, "business rejection")
+    assert(match rejected { Err(reason) => reason == "overdraft", _ => false }, "business rejection")
     let alias = alice.read_handle()
-    assert(match when (mut a, alias) { a.balance += alias.balance } {
-        Err(InvalidAccess) => true, _ => false
+    assert(match isolate { when (mut a, alias) { a.balance += alias.balance } } {
+        Err(_) => true, _ => false
     }, "write and read aliases conflict")
     assert(when (a, b, c, d) {
         a.balance == 8 && b.balance == 22 && c.balance == 29 && d.balance == 41
-    }!, "committed transfers and rejected writes")
+    }, "committed transfers and rejected writes")
     bob.close()
-    assert(match when (mut a, b) { a.balance = b.balance } {
-        Err(Closed) => true, _ => false
+    assert(match isolate { when (mut a, b) { a.balance = b.balance } } {
+        Err(_) => true, _ => false
     }, "closed participant rejects the whole access set")
-    assert(when (a, alias) { a.balance == 8 && alias.balance == 8 }!, "shared aliases observe the same balance")
+    assert(when (a, alias) { a.balance == 8 && alias.balance == 8 }, "shared aliases observe the same balance")
 }

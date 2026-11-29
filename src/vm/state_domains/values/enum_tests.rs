@@ -15,7 +15,7 @@ fn apply(a:&mut S,b:&mut S,input:Input<Int32>)->Output {
     }
 }
 fn operation(a:domain.WriteHandle<S>,b:domain.WriteHandle<S>,input:Input<Int32>) @suspends ->Output {
-    when "update" (mut a,mut b) {apply(a,b,input)}.unwrap()
+    when "update" (mut a,mut b) {apply(a,b,input)}
 }
 "#;
 const ENTRY: &str = "$when/named/4:main/9:operation/6:757064617465";

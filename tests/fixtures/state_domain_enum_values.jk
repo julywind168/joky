@@ -42,18 +42,18 @@ fn lifecycle() @suspends ->Int32 {
     let a=domain.create(make,Option.Some(10))
     let b=domain.create(make,Option.None::<Int32>)
     let x=a.handle(); let y=b.handle()
-    assert(x.value().unwrap().unwrap_or(-1)==10)
+    assert(x.value().unwrap_or(-1)==10)
     assert(x.apply(Command.Set(12)).unwrap()==12)
     let command=Command.Reject(Rejection.Limit(4))
     match when "business error" (mut x,y) {
         x.n+=1
         update(x,command)
-    } {Rejected(Limit(n))=>assert(n==4),_=>assert(false)}
-    // A business Err discards candidates and returns a business rejection.
-    assert(x.value().unwrap().unwrap_or(-1)==12)
+    } {Err(Limit(n))=>assert(n==4),_=>assert(false)}
+    // The earlier increment is visible after the business error.
+    assert(x.value().unwrap_or(-1)==13)
     let absent:Option<Int32>=Option.None
-    assert(when (x) {absent}.unwrap().is_none())
-    assert(domain.write_to(x,update,Command.Read).unwrap().unwrap()==12)
+    assert(when (x) {absent}.is_none())
+    assert(domain.write_to(x,update,Command.Read).unwrap().unwrap()==13)
     assert(domain.write_pair(x,y,write_pair,Command.Set(14)).unwrap().unwrap()==14)
     assert(domain.read_pair(x.read_only(),y.read_only(),pair).unwrap().unwrap_or(-1)==28)
     assert(domain.query_from(x.read_only(),query,Option.Some(2)).unwrap().unwrap_or(-1)==16)
@@ -73,14 +73,14 @@ fn lifecycle() @suspends ->Int32 {
     let candidate=domain.edit_candidate(candidate,y,edit,Option.None::<Int32>)
     var receipt=domain.commit_set(candidate)
     assert(receipt.wait().is_ok())
-    assert(x.value().unwrap().unwrap_or(-1)==21 && y.value().unwrap().unwrap_or(-1)==0)
+    assert(x.value().unwrap_or(-1)==21 && y.value().unwrap_or(-1)==0)
     let timer=domain.timer(); let t=timer.handle()
     domain.after(t,x,0ms,tick,Command.Set(30)).unwrap()
     while match t.status() {Active=>true,_=>false} {task.yield_now()}
-    assert(x.value().unwrap().unwrap_or(-1)==30)
+    assert(x.value().unwrap_or(-1)==30)
     timer.close()
     a.close()
-    match x.apply(Command.Read) {Failed(Closed)=>{},_=>assert(false)}
+    match isolate { x.apply(Command.Read) } {Err(_)=>{},_=>assert(false)}
     b.close()
     24
 }

@@ -1,3 +1,4 @@
+import joky/task
 import joky/domain
 import joky/outbox
 import joky/check
@@ -31,16 +32,15 @@ fn mixed(reverse: Bool, closed: Bool) @suspends {
         reject.send(&bytes)
         disconnect.send(&bytes)
         send(control, "")
-    }!
+    }
     if closed { reject.close() }
-    let result = when (mut state) {
-        state.n = 7
+    let result = isolate { when (state) {
         let bytes = "b".into_bytes()
         disconnect.send(&bytes)
         good.send(&bytes)
         reject.send(&bytes)
-    }
-    check.assert(match result { Err(OutboxFull(_)) => !closed, Err(OutboxClosed(_)) => closed, _ => false }, "Reject rejects the entire mixed commit")
+    } }
+    check.assert(result.is_err(), "Reject rejects the entire mixed commit")
     check.assert(domain.read_from(owner.read_handle(), value)! == 0, "mixed rejection preserves roots")
     // Rejected commits neither discard the old output nor close its signal.
     if reverse { expect(&mut second, "a") } else { expect(&mut first, "a") }
@@ -53,7 +53,7 @@ fn mixed(reverse: Bool, closed: Bool) @suspends {
         good.send(&bytes)
         send(good, "d")
         send(control, "")
-    }!
+    }
     check.assert(domain.read_from(owner.read_handle(), value)! == 9, "Disconnect publishes roots")
     check.assert(signal.receive().is_none(), "overflow closes even a full control mailbox")
     if reverse { check.assert(second.receive().is_none(), "whole target batch discarded") }
@@ -65,7 +65,7 @@ fn mixed(reverse: Bool, closed: Bool) @suspends {
         state.n += 1
         send(disconnect, "closed")
         send(good, "e")
-    }!
+    }
     expect(&mut healthy, "e")
     check.assert(domain.read_from(owner.read_handle(), value)! == 10, "closed output does not reject")
 }
@@ -78,7 +78,7 @@ fn dropped() @suspends {
     let owner = domain.create(make, 0)
     let target = dropped_output()
     let state = owner.handle()
-    when (mut state) { state.n = 42; send(target, "gone") }!
+    when (mut state) { state.n = 42; send(target, "gone") }
     check.assert(domain.read_from(owner.read_handle(), value)! == 42, "dropped output retains its policy without retaining ownership")
 }
 fn main() @suspends {

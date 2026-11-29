@@ -1,3 +1,4 @@
+import joky/task
 import joky/domain
 import joky/check
 import joky/outbox
@@ -19,23 +20,23 @@ fn lifecycle() @suspends ->Int32 {
         first.n+=second.n
         first.n
     } else {first.n}
-    assert(value.unwrap()==3)
-    when(mut first) {first.key=1}.unwrap()
+    assert(value==3)
+    when(mut first) {first.key=1}
     let aliased=when "alias" (mut first,mut second:State=routes[first.key]) { first.n+=second.n; first.n }
         aliased { first.n+=1; first.n }
-    assert(aliased.unwrap()==4)
-    match when(mut first,second:State=routes[first.key]) { first.n+=second.n } {
-        Err(Aliased(pair))=>assert(pair==1), _=>assert(false)
+    assert(aliased==4)
+    match isolate { when(mut first,second:State=routes[first.key]) { first.n+=second.n } } {
+        Err(_)=>assert(true), _=>assert(false)
     }
-    assert(when(first,second:State=routes[first.key]) {first.n+second.n}.unwrap()==8)
-    when(mut first) {first.key=3}.unwrap()
+    assert(when(first,second:State=routes[first.key]) {first.n+second.n}==8)
+    when(mut first) {first.key=3}
     let value=when(mut first,second?:State=routes[first.key]) {first.n=99; second.n}
         else {first.n+=1; first.n}
-    assert(value.unwrap()==5)
-    match when(mut first,second:State=routes[first.key]) {first.n=99; second.n} {
-        Err(Missing(index))=>assert(index==1), _=>assert(false)
+    assert(value==5)
+    match isolate { when(mut first,second:State=routes[first.key]) {first.n=99; second.n} } {
+        Err(_)=>assert(true), _=>assert(false)
     }
-    when(mut first) {first.key=2}.unwrap()
+    when(mut first) {first.key=2}
     let text="rollback"
     let denied=when(mut first,mut second:State=routes[first.key]) {
         first.n=99; second.n=99
@@ -43,15 +44,15 @@ fn lifecycle() @suspends ->Int32 {
         assert(text == "rollback")
         result
     }
-    assert(match denied { Rejected(7) => true, _ => false })
-    assert(when(first,second:State=routes[first.key]) {first.n==5 && second.n==2}.unwrap())
+    assert(match denied { Err(7) => true, _ => false })
+    assert(when(first,second:State=routes[first.key]) {first.n==99 && second.n==99})
     var mailbox=outbox.create(1,8)
     let output=mailbox.handle()
     let bytes="message".into_bytes()
-    when(mut first,second:State=routes[first.key]) {first.n+=second.n; outbox.emit(output,bytes)}.unwrap()
+    when(mut first,second:State=routes[first.key]) {first.n+=second.n; outbox.emit(output,bytes)}
     assert(mailbox.receive()!.len()==7)
     directory.close()
-    match when(first,second:State=routes[first.key]) {second.n} {Err(Closed)=>{},_=>assert(false)}
+    match isolate { when(first,second:State=routes[first.key]) {second.n} } {Err(_)=>{},_=>assert(false)}
     a.close(); b.close()
     24
 }

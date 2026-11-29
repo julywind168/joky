@@ -1,3 +1,4 @@
+import joky/task
 import joky/domain
 import joky/shutdown
 
@@ -13,7 +14,7 @@ fn reserve(handle: domain.WriteHandle<Stock>, ready: shutdown.Controller, peer: 
             handle.available -= 1
             true
         }
-    }!
+    }
 }
 
 #state
@@ -26,15 +27,17 @@ fn packets(ready: shutdown.Controller, peer: shutdown.Controller) @suspends {
     ready.request()
     peer.wait()
     let next = "replacement with a longer UTF-8 value 库存"
+    let original = "original"
     let rejected = when (mut handle) {
+        assert(handle.text == original, "owning captures coexist with the write root")
         handle.text = next
-        let decision: Result<Unit, String> = Err("rollback")
+        let decision: Result<Unit, String> = Err("denied")
         decision
     }
-    assert(match rejected { Rejected(reason) => reason == "rollback", _ => false }, "owned business error")
-    assert(when (handle) { handle.text.clone() }! == "original", "rollback preserves the owned field")
+    assert(match rejected { Err(reason) => reason == "denied", _ => false }, "owned business error")
+    assert(when (handle) { handle.text.clone() } == "replacement with a longer UTF-8 value 库存", "business errors keep completed writes")
     owner.close()
-    assert(match when (handle) { handle.text.clone() } { Err(Closed) => true, _ => false }, "closed handle")
+    assert(match isolate { when (handle) { handle.text.clone() } } { Err(_) => true, _ => false }, "closed handle")
 }
 
 fn main() @suspends {
@@ -47,7 +50,7 @@ fn main() @suspends {
         reserve(handle, second.share(), first.share())
     }
     assert(a != b, "exactly one request reserves the last item")
-    assert(when (handle) { handle.available }! == 0, "stock is exhausted")
+    assert(when (handle) { handle.available } == 0, "stock is exhausted")
     owner.close()
     let left = shutdown.create()
     let right = shutdown.create()

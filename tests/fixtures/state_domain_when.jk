@@ -1,3 +1,4 @@
+import joky/task
 import joky/check
 import joky/domain
 import joky/mem
@@ -47,28 +48,26 @@ fn lifecycle() @suspends ->Int32 {
         Output{first:x.n,second:y.n}
     }
     assert(amount==4)
-    match result {Ok(r)=>{assert(r.first==7 && r.second==5)},Err(_)=>{assert(false)}}
+    assert(result.first==7 && result.second==5)
     let same=x.read_only()
-    assert(when (x) {x.read_only()}.unwrap()==7)
+    assert(when (x) {x.read_only()}==7)
     let duplicate=when (x,same) {x.n+same.n}
-    match duplicate {Ok(n)=>{assert(n==14)},Err(_)=>{assert(false)}}
+    assert(duplicate==14)
     let updated=x.add(1,Input{n:2})
-    match updated {Ok(n)=>{assert(n==10)},Err(_)=>{assert(false)}}
-    match same.value() {Ok(n)=>{assert(n==10)},Err(_)=>{assert(false)}}
+    assert(updated==10)
+    assert(same.value()==10)
     let alias=x
-    match when (mut x,alias) {x.n+=1} {Err(InvalidAccess)=>{},_=>{assert(false)}}
-    let unit=when (mut y) {
+    match isolate { when (mut x,alias) {x.n+=1} } {Err(_)=>{},_=>{assert(false)}}
+    when (mut y) {
         var i=0
         while i<3 {i+=1; if i==1 {continue}; if i==3 {break}; y.n+=1}
     }
-    match unit {Ok(_)=>{},Err(_)=>{assert(false)}}
     scope { branch {let _ = when "读取\u{0}状态" (x) {x.n};}; branch {let _ = when "another read" (y) {y.n};} }
-    assert(!when (mut x) {x.n=11; false}.unwrap())
-    assert(same.value().unwrap()==11)
-    let rejected=same.value().unwrap()
-    match x.reject() {domain.Outcome.Rejected(message)=>{assert(message == "denied")},_=>{assert(false)}}
-    assert(same.value().unwrap()==rejected)
-    let rollback=when "reject transfer" (mut x,mut y,z) {
+    assert(!when (mut x) {x.n=11; false})
+    assert(same.value()==11)
+    match x.reject() {Err(message)=>{assert(message == "denied")},_=>{assert(false)}}
+    assert(same.value()==99)
+    let decision=when "reject transfer" (mut x,mut y,z) {
         mem.swap(&mut x.values,&mut y.values)
         mem.swap(&mut x.text,&mut y.text)
         x.n=99
@@ -77,18 +76,18 @@ fn lifecycle() @suspends ->Int32 {
         let result:Result<Bool,Int32>=Err(42)
         result
     }
-    match rollback {domain.Outcome.Rejected(n)=>{assert(n==42)},_=>{assert(false)}}
-    assert(when(x,y){x.n==11 && y.n==6 && x.values.len()==1 && y.values.len()==1 && x.values.get(0)! ==2 && y.values.get(0)! ==1 && x.text == "state"}.unwrap())
+    match decision {Err(n)=>{assert(n==42)},_=>{assert(false)}}
+    assert(when(x,y){x.n==99 && y.n==3 && x.values.len()==2 && y.values.len()==2 && x.values.get(0)! ==1 && y.values.get(0)! ==2 && y.text == "rejected"})
     let success=when(mut x) {x.n=12; let result:Result<Bool,Int32>=Ok(false); result}
     assert(!success.unwrap())
-    assert(same.value().unwrap()==12)
-    match when(mut x){x.n=13; Decision.Rejected}.unwrap() {Rejected=>{}}
-    assert(same.value().unwrap()==13)
+    assert(same.value()==12)
+    match when(mut x){x.n=13; Decision.Rejected} {Rejected=>{}}
+    assert(same.value()==13)
     let nested=when(mut x){x.n=14; let inner:Result<Bool,Int32>=Err(7); let outer:Result<Result<Bool,Int32>,Int32>=Ok(inner); outer}
     assert(nested.unwrap().is_err())
-    assert(same.value().unwrap()==14)
+    assert(same.value()==14)
     a.close()
-    match when (x) {x.n} {Err(Closed)=>{},_=>{assert(false)}}
+    match isolate { when (x) {x.n} } {Err(_)=>{},_=>{assert(false)}}
     b.close()
     c.close()
     readonly_views()
@@ -111,25 +110,18 @@ fn messages() @suspends {
         let result:Result<Unit,Int32>=Err(7)
         result
     }
-    assert(match denied { domain.Outcome.Rejected(7) => true, _ => false })
-    assert(h.value().unwrap()==1)
+    assert(match denied { Err(7) => true, _ => false })
+    assert(h.value()==2)
+    assert(String.from_utf8(first.receive()!)! == "one")
     let bytes="two".into_bytes()
-    when "publish message" (mut h) {notify(h,b,&bytes)}.unwrap()
-    assert(h.value().unwrap()==2)
+    when "publish message" (mut h) {notify(h,b,&bytes)}
+    assert(h.value()==3)
     let bytes="bad".into_bytes()
-    match when "full message" (mut h) {notify(h,a,&bytes); notify(h,b,&bytes)} {
-        Err(OutboxFull(target))=>{assert(target==b.identity())}, _=>{assert(false)}
-    }
-    assert(h.value().unwrap()==2)
-    outbox.close(b)
-    let bytes="bad".into_bytes()
-    match when "closed message" (mut h) {notify(h,a,&bytes); notify(h,b,&bytes)} {
-        Err(OutboxClosed(target))=>{assert(target==b.identity())}, _=>{assert(false)}
-    }
-    assert(h.value().unwrap()==2)
+    assert(isolate { when "full message" (h) {outbox.emit(b,&bytes)} }.is_err())
+    assert(h.value()==3)
     let bytes="ok".into_bytes()
-    when "publish ordered" (mut h) {notify(h,a,&bytes); outbox.emit(a,&bytes)}.unwrap()
-    assert(h.value().unwrap()==3)
+    when "publish ordered" (mut h) {notify(h,a,&bytes); outbox.emit(a,&bytes)}
+    assert(h.value()==4)
     let one=first.receive()!
     let two=first.receive()!
     assert(one.len()==2 && two.len()==2)
@@ -142,13 +134,13 @@ fn readonly_views() @suspends {
     let read=a.read_handle()
     let same=read
     let write=b.handle()
-    let single=when(read){read.text.clone()}!
+    let single=when(read){read.text.clone()}
     let (text,n)=when(read,mut write,same) {
         write.n+=read.n+same.values.get(0)!
         (read.text.clone(),write.n)
-    }!
+    }
     assert(n==13)
-    assert(when(read,same){read.n+same.n}! ==6)
+    assert(when(read,same){read.n+same.n} ==6)
     a.close()
     b.close()
     assert(single == "state" && text == "state")

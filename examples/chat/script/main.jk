@@ -1,6 +1,5 @@
 // Chat business rules. main.jk loads this script and republishes it on `reload`.
-// Every command is one named `when`: checks, balance changes and outgoing messages commit
-// together or not at all. Read top to bottom: state, protocol, commands, lifetime, helpers.
+// Each command checks its business preconditions while holding the relevant domains.
 import contract.{type Host, type Call, type AccountInit, type Client}
 import joky/domain
 import joky/session
@@ -21,7 +20,7 @@ fn new_room(name: String) -> Room { Room { name, members: [] } }
 
 // A command whose account or membership changed underneath it is refused as a whole.
 enum Rejection { Stale }
-type Outcome<T> = domain.Outcome<T, Rejection>
+type CommandResult<T> = Result<T, Rejection>
 
 // Protocol: one line is one command; any rejection closes the connection.
 enum Command { Balance, Join(String), Leave, Say(String), Invalid }
@@ -49,24 +48,24 @@ fn handle_line(host: Host, id: UInt64, line: String) @suspends -> Bool {
     }
     let command = parse(line)
     match command {
-        Say(text) => say(host, account, text).is_committed(),
+        Say(text) => say(host, account, text).is_ok(),
         Join(name) => vacated(host, join(host, account, name)),
         Leave => vacated(host, leave(host, account)),
-        Balance => reply(account, Reply.Balance).is_committed(),
-        Invalid => reply(account, Reply.Usage).is_committed()
+        Balance => reply(account, Reply.Balance).is_ok(),
+        Invalid => reply(account, Reply.Usage).is_ok()
     }
 }
 // Commands that leave a room hand its name back so an empty room can be reclaimed.
-fn vacated(host: Host, outcome: Outcome<Option<String>>) @suspends -> Bool {
+fn vacated(host: Host, outcome: CommandResult<Option<String>>) @suspends -> Bool {
     match outcome {
-        Committed(room) => { reclaim(host, &room); true },
+        Ok(room) => { reclaim(host, &room); true },
         _ => false
     }
 }
 
 // Commands.
 enum Reply { Balance, Usage }
-fn reply(account: domain.WriteHandle<Account>, reply: Reply) @suspends -> Outcome<Unit> {
+fn reply(account: domain.WriteHandle<Account>, reply: Reply) @suspends -> CommandResult<Unit> {
     when "reply" (account) {
         let member = account.check_live()?
         let text = match reply {
@@ -77,13 +76,13 @@ fn reply(account: domain.WriteHandle<Account>, reply: Reply) @suspends -> Outcom
         Ok({})
     }
 }
-fn say(host: Host, account: domain.WriteHandle<Account>, text: String) @suspends -> Outcome<Unit> {
+fn say(host: Host, account: domain.WriteHandle<Account>, text: String) @suspends -> CommandResult<Unit> {
     when "say" (mut account, room?: Room = host.rooms[account.room]) {
         let member = check_member(account, room)?
         if account.balance_cents < SAY_PRICE_CENTS { member.send("error insufficient balance\n") }
         else {
-            account.balance_cents -= SAY_PRICE_CENTS
             room.broadcast(chat_line(&room.name, member.id, text))
+            account.balance_cents -= SAY_PRICE_CENTS
         }
         Ok({})
     } else {
@@ -92,18 +91,28 @@ fn say(host: Host, account: domain.WriteHandle<Account>, text: String) @suspends
         Ok({})
     }
 }
-// Moving checks and leaves the old room, then enters the new one; a failure undoes both.
-fn join(host: Host, account: domain.WriteHandle<Account>, name: String) @suspends -> Outcome<Option<String>> {
+// Check both memberships before changing either room.
+fn join(host: Host, account: domain.WriteHandle<Account>, name: String) @suspends -> CommandResult<Option<String>> {
+    // A connection handles one command at a time. Reject stale membership before
+    // requesting a new directory entry; a business Err would keep that entry.
+    let admitted: Result<Member, Rejection> = when "admit move" (account, old?: Room = host.rooms[account.room]) {
+        check_member(account, old)
+    } else {
+        account.check_live()
+    }
+    admitted?
     when "move" (mut account,
                  mut next: Room = host.rooms.get_or_stage(name, new_room(name.clone())),
                  mut old?: Room = host.rooms[account.room]) {
         check_member(account, old)?
+        next.check_name(name)?
         let previous = depart(account, old, true)
-        enter(account, next, name)?
+        enter(account, next, name)
         Ok(previous)
     } else {
         account.check_live()?
-        enter(account, next, name)?
+        next.check_name(name)?
+        enter(account, next, name)
         Ok(None)
     } aliased {
         let member = check_member(account, next)?
@@ -111,7 +120,7 @@ fn join(host: Host, account: domain.WriteHandle<Account>, name: String) @suspend
         Ok(None)
     }
 }
-fn leave(host: Host, account: domain.WriteHandle<Account>) @suspends -> Outcome<Option<String>> {
+fn leave(host: Host, account: domain.WriteHandle<Account>) @suspends -> CommandResult<Option<String>> {
     when "leave" (mut account, mut room?: Room = host.rooms[account.room]) {
         check_member(account, room)?
         Ok(depart(account, room, true))
@@ -129,7 +138,7 @@ fn init_account(input: AccountInit) @suspends {
     let member = Member { id, output }
     when "open account" (account: Account = owners.get_or_stage(id, new_account(member))) {
         member.send("welcome {id}\n")
-    }!
+    }
     host.accounts.insert(id, domain.lookup_write::<Account>(owners, id)!)!
 }
 // Runs once after every session, including after script failures in its commands.
@@ -139,18 +148,16 @@ fn forget(client: Client) @suspends {
         Some(account) => account,
         None => return
     }
-    let ended = when "forget" (mut account, mut room?: Room = host.rooms[account.room]) {
+    let (output, room) = when "forget" (mut account, mut room?: Room = host.rooms[account.room]) {
         account.live = false
         (account.member.output, depart(account, room, false))
     } else {
         account.live = false
         (account.member.output, None)
     }
-    if let Ok((output, room)) = ended {
-        output.close()
-        host.accounts.remove(id, account.read_only());
-        reclaim(host, &room)
-    }
+    output.close()
+    host.accounts.remove(id, account.read_only());
+    reclaim(host, &room)
 }
 fn reclaim(host: Host, room: &Option<String>) @suspends {
     if host.config.reclaim_empty && let Some(name) = room {
@@ -168,13 +175,11 @@ fn check_member(account: &Account, room: &Room) -> Result<Member, Rejection> {
     let member = account.check_live()?
     if room.has_member(member.id) { Ok(member) } else { Err(Rejection.Stale) }
 }
-fn enter(account: &mut Account, room: &mut Room, name: &String) -> Result<Member, Rejection> {
-    if room.name != name { return Err(Rejection.Stale) }
+fn enter(account: &mut Account, room: &mut Room, name: &String) {
     let member = account.member
     room.add_member(member)
     room.broadcast(notice("joined", &room.name, member.id))
     account.room = Some(name.clone())
-    Ok(member)
 }
 // Leaves the room and returns its name. A closed connection does not hear its own departure.
 fn depart(account: &mut Account, room: &mut Room, notify_self: Bool) -> Option<String> {
@@ -186,6 +191,9 @@ fn depart(account: &mut Account, room: &mut Room, notify_self: Bool) -> Option<S
     account.room.take()
 }
 impl Room {
+    fn check_name(&self, name: &String) -> Result<Unit, Rejection> {
+        if self.name == name { Ok({}) } else { Err(Rejection.Stale) }
+    }
     fn add_member(&mut self, member: Member) { self.members.push(member) }
     fn remove_member(&mut self, id: UInt64) {
         if let Some(index) = self.members.position(|member| { member.id == id }) {

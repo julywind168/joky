@@ -252,7 +252,7 @@ fn read(s:&S)->Int32 {s.n}
 fn operation(first:domain.WriteHandle<S>,routes:domain.DirectoryHandle) @suspends ->Int32 {
     when "update" (mut first,mut second?:S=routes[first.key]) {
         first.n+=second.n; first.n
-    } else {first.n+=10; first.n} aliased {first.n+=100; first.n}.unwrap()
+    } else {first.n+=10; first.n} aliased {first.n+=100; first.n}
 }"#;
     const ENTRY: &str = "$when/named/4:main/9:operation/6:757064617465";
     for mode in [VmMode::Jit, VmMode::Interpreter] {
@@ -309,7 +309,8 @@ fn operation(first:domain.WriteHandle<S>,routes:domain.DirectoryHandle) @suspend
                 },
                 vm.interpreter_limits(),
             )
-            .unwrap();
+            .unwrap()
+            .expect("available path roots");
             if matches!(action, "replace" | "limit") {
                 assert_eq!(insert(&vm.domains, table.token, 2, Some(bt), ct), 0);
                 b.close();
@@ -362,7 +363,7 @@ fn state_domains_optional_paths_revalidate_presence_and_retry_limits() {
         fn route(s:&mut S,key:UInt64) {s.key=if key==0 {None}else{Some(key)}}
         fn operation(first:domain.WriteHandle<S>,routes:domain.DirectoryHandle) @suspends ->Int32 {
             when "update" (mut first, second?:S=routes[first.key]) {first.n+=second.n;first.n}
-            else {first.n+=10;first.n}.unwrap()
+            else {first.n+=10;first.n}
         }"#;
     const ENTRY: &str = "$when/named/4:main/9:operation/6:757064617465";
     for mode in [VmMode::Jit, VmMode::Interpreter] {
@@ -404,7 +405,8 @@ fn state_domains_optional_paths_revalidate_presence_and_retry_limits() {
                     },
                     vm.interpreter_limits(),
                 )
-                .unwrap();
+                .unwrap()
+                .expect("available path roots");
                 vm.domains.borrow_mut().limits.max_path_retries = retries;
                 vm.poll_tasks(100).unwrap();
                 assert!(matches!(

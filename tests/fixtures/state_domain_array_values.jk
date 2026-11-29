@@ -31,7 +31,7 @@ fn values_test(h:domain.WriteHandle<State>) @suspends {
     let a=domain.request(h,reply,a)!
     let second=a.borrow_ref(1)
     assert(a.len()==2 && a.capacity()==2 && a.borrow_ref(0).number == -7 && second.text.is_none())
-    let a=when(h){a}!
+    let a=when(h){a}
     let first=a.borrow_ref(0)
     assert(first.text.is_some())
     var outer=Array.new::<Array<String>>(); outer.push(strings()); outer.push(Array.new::<String>())

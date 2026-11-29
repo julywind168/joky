@@ -38,19 +38,19 @@ fn summing(s:&State,a:(Int32,Bool),b:Pair<Int32>)->Int32 {s.n+a.0+b.left+b.right
 fn lifecycle() @suspends ->Int32 {
     let a=domain.create(make,input(10)); let b=domain.create(make,input(0))
     let x=a.handle(); let y=b.handle()
-    assert(x.value().unwrap().unwrap_or((-1,-1)).0==10)
-    assert(x.sum((1,true),Pair{left:2,right:3}).unwrap()==16)
+    assert(x.value().unwrap_or((-1,-1)).0==10)
+    assert(x.sum((1,true),Pair{left:2,right:3})==16)
     assert(x.apply(input(12)).unwrap().left==12)
     var captured=input(13); captured.left.1=false
     let offset=(1,true)
-    match when "business error" (mut x,y) {update(x,captured)} {Rejected(Denied)=>{},_=>assert(false)}
-    assert(x.value().unwrap().unwrap_or((-1,-1)).0==12)
-    let answer=when (x,y) {(Pair{left:x.n+offset.0,right:y.n},Option.Some((true,'中')))}.unwrap()
-    assert(answer.0.left==13 && answer.1.unwrap_or((false,'a')).1=='中')
+    match when "business error" (mut x,y) {update(x,captured)} {Err(Denied)=>{},_=>assert(false)}
+    assert(x.value().unwrap_or((-1,-1)).0==13)
+    let answer=when (x,y) {(Pair{left:x.n+offset.0,right:y.n},Option.Some((true,'中')))}
+    assert(answer.0.left==14 && answer.1.unwrap_or((false,'a')).1=='中')
     assert(domain.write_to(x,update,captured).unwrap().is_err())
-    assert(x.value().unwrap().unwrap_or((-1,-1)).0==13)
+    assert(x.value().unwrap_or((-1,-1)).0==13)
     let empty=(Empty::<Bool>{},{})
-    when(x){empty}.unwrap();
+    when(x){empty};
     assert(domain.write_to(x,update,input(14)).unwrap().unwrap().left==14)
     assert(domain.write_pair(x,y,write_pair,input(15)).unwrap().unwrap().left==15)
     assert(domain.read_pair(x.read_only(),y.read_only(),pair).unwrap().0.right==15)
@@ -75,13 +75,13 @@ fn lifecycle() @suspends ->Int32 {
     let candidate=domain.edit_snapshot(saved,x,edit,(22,Empty::<Bool>{}))
     let candidate=domain.edit_candidate(candidate,y,edit,(0,Empty::<Bool>{}))
     var receipt=domain.commit_set(candidate); assert(receipt.wait().is_ok())
-    assert(x.value().unwrap().unwrap_or((-1,-1)).0==22 && y.value().unwrap().unwrap_or((-1,-1)).0==0)
+    assert(x.value().unwrap_or((-1,-1)).0==22 && y.value().unwrap_or((-1,-1)).0==0)
     let timer=domain.timer(); let t=timer.handle()
     domain.after(t,x,0ms,tick,input(30)).unwrap()
     while match t.status() {Active=>true,_=>false} {task.yield_now()}
-    assert(x.value().unwrap().unwrap_or((-1,-1)).0==30)
+    assert(x.value().unwrap_or((-1,-1)).0==30)
     timer.close(); a.close()
-    match x.apply(input(0)) {Failed(Closed)=>{},_=>assert(false)}
+    match isolate { x.apply(input(0)) } {Err(_)=>{},_=>assert(false)}
     b.close(); 24
 }
 fn main() @suspends {assert(lifecycle()==24)}

@@ -80,6 +80,9 @@ pub(super) unsafe fn poll(
         5
     };
     let initial = frame.state == 0;
+    if paths && initial && !frame.host_context.is_null() && !parallel::gate(frame) {
+        return Ok(None);
+    }
     let result = (|| {
         if frame.state == 0 {
             let mut source_key = 0;
@@ -149,14 +152,15 @@ pub(super) unsafe fn poll(
                     crate::runtime::suspension::current_limits(),
                 );
                 match result {
-                    Ok(request) => request,
+                    Ok(Some(request)) => request,
+                    Ok(None) => {
+                        if parallel::gate(frame) {
+                            return Err(invalid("Dependent domain root is unavailable"));
+                        }
+                        return Ok(None);
+                    }
                     Err(rejection) => {
-                        return Ok(Some(access::reply(
-                            frame,
-                            op,
-                            rejection.status(),
-                            rejection.payload(),
-                        )))
+                        return Err(rejection.when_error());
                     }
                 }
             } else {
@@ -189,11 +193,17 @@ pub(super) unsafe fn poll(
             return Ok(None);
         };
         if let Some(rejection) = rejection {
-            return Ok(Some(if many {
-                access::reply(frame, op, rejection.status(), rejection.payload())
-            } else {
-                rejection.status()
-            }));
+            if many {
+                return match outcome {
+                    DomainOutcome::Failed(error)
+                        if rejection == access::Rejection::DomainFailed =>
+                    {
+                        Err(error)
+                    }
+                    _ => Err(rejection.when_error()),
+                };
+            }
+            return Ok(Some(rejection.status()));
         }
         match outcome {
             DomainOutcome::Value(InstanceValue::Unit) => {
@@ -213,33 +223,9 @@ pub(super) unsafe fn poll(
         stop(frame, 0);
     }
     match result {
-        Err(error) if initial => {
-            if paths {
-                let rejection = access::Rejection::from_error(&error);
-                return Ok(Some(access::reply(
-                    frame,
-                    op,
-                    rejection.status(),
-                    rejection.payload(),
-                )));
-            }
-            if many {
-                let packet = &*(frame.slots[2] as *const Buffer);
-                let tokens = (0..packet.len().min(64))
-                    .map(|i| Ok(packet.load(i)?.cast::<u64>().read()))
-                    .collect::<Result<Vec<_>, Error>>()?;
-                let rejection = access::source_tokens(registry, &tokens, &error);
-                return Ok(Some(access::reply(
-                    frame,
-                    op,
-                    rejection.status(),
-                    rejection.payload(),
-                )));
-            }
-            Ok(Some(
-                access::source_rejection(registry, frame, op, &error).status(),
-            ))
-        }
+        Err(error) if initial && !many => Ok(Some(
+            access::source_rejection(registry, frame, op, &error).status(),
+        )),
         result => result,
     }
 }

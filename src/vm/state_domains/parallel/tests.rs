@@ -76,7 +76,7 @@ pub(super) fn completed_computation(method: &str) -> Result<(), Error> {
     Ok(())
 }
 #[test]
-fn direct_parallel_when_discards_all_cancelled_candidates() {
+fn direct_parallel_when_keeps_completed_writes_after_waiter_cancellation() {
     let _serial = SERIAL
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -108,7 +108,7 @@ fn direct_parallel_when_discards_all_cancelled_candidates() {
             struct Stock { count: Int32 }
             fn stock(n: Int32) -> Stock { Stock { count: n } }
             fn transfer(a: domain.WriteHandle<Stock>, b: domain.WriteHandle<Stock>) @suspends {
-                when "r8probe" (mut a, mut b) { a.count -= 1; b.count += 1 }!;
+                when "r8probe" (mut a, mut b) { a.count -= 1; b.count += 1 };
             }
             fn main() @suspends {
                 let source = domain.create(stock, 1)
@@ -116,7 +116,7 @@ fn direct_parallel_when_discards_all_cancelled_candidates() {
                 let a = source.handle()
                 let b = dest.handle()
                 race { transfer(a, b), candidate_ready() }
-                assert(when (a, b) { a.count == 1 && b.count == 0 }!, "cancelled transfer changed balances")
+                assert(when (a, b) { a.count == 0 && b.count == 1 }, "completed transfer survived cancellation")
             }
         "#,
         )
@@ -183,10 +183,10 @@ struct State { n:Int32, data:Array<Int32> }
 fn make(n:Int32)->State {var data=Array.new::<Int32>(); data.push(n); State{n:n,data:data}}
 fn read(s:&State)->Int32 {s.n}
 fn operation(a:domain.WriteHandle<State>,b:domain.ReadHandle<State>,n:Int32) @suspends ->Int32 {
-    when "r8probe" (mut a,b) {a.n+=n+b.n; let value=a.n; a.data.push(value); a.n}!
+    when "r8probe" (mut a,b) {a.n+=n+b.n; let value=a.n; a.data.push(value); a.n}
 }
 fn shared(a:domain.ReadHandle<State>,b:domain.ReadHandle<State>,n:Int32) @suspends ->Int32 {
-    when "r8probe" (a,b) {a.n+b.n+n}!
+    when "r8probe" (a,b) {a.n+b.n+n}
 }
 "#;
 const WRITE: &str = "$when/named/4:main/9:operation/7:723870726f6265";
@@ -238,7 +238,7 @@ fn root_value(vm: &VmEngine, handle: DomainHandle) -> i32 {
         .as_ref()
         .unwrap()
         .scalar_pointer();
-    // This fixture's first lane is Int32, and workers mutate private candidates.
+    // This fixture's first lane is Int32, and the control thread reads it only after its write grant returns.
     unsafe { (pointer as *const i32).read() }
 }
 #[test]
@@ -300,7 +300,17 @@ fn parallel_domains_grant_complete_sets_and_share_read_roots_without_copying() {
                 assert!(!threads.contains(&std::thread::current().id()));
             }
             assert_eq!(vm.domains.borrow().parallel.flights.len(), 2);
-            assert_eq!(root_value(&vm, a.read_handle()), 10);
+            if shared {
+                assert_eq!(root_value(&vm, a.read_handle()), 10);
+            } else {
+                assert!(vm
+                    .domains
+                    .borrow()
+                    .get(a.read_handle())
+                    .unwrap()
+                    .root
+                    .is_none());
+            }
             assert_eq!(
                 Arc::strong_count(
                     vm.domains
@@ -449,7 +459,7 @@ fn parallel_domains_fifo_cancel_close_and_publication_gate() {
             let outcome = first.take_result().unwrap();
             if action == "cancel" {
                 assert!(matches!(outcome, DomainOutcome::Cancelled));
-                assert_eq!(root_value(&vm, a.read_handle()), 10);
+                assert_eq!(root_value(&vm, a.read_handle()), 31);
             } else if action == "close" {
                 assert!(matches!(outcome, DomainOutcome::Closed));
             } else {
@@ -463,7 +473,6 @@ fn parallel_domains_fifo_cancel_close_and_publication_gate() {
                 assert_eq!(
                     *result.borrow(),
                     vec![match action {
-                        "cancel" => 31,
                         "publish" => 152,
                         _ => 52,
                     }]
@@ -557,15 +566,15 @@ const CREATION: &str = r#"import joky/domain
 #state struct State { n:Int32 }
 impl State { #every(100000ms) fn tick(&mut self) {self.n+=1} }
 fn make()->State {State{n:10}}
-fn operation(routes:domain.DirectoryHandle,delta:Int32,reject:Bool) @suspends ->Int32 {
+fn operation(routes:domain.DirectoryHandle,delta:Int32,reject:Bool) @suspends ->Result<Int32,Int32> {
     when "r8probe" (mut room:State=routes.get_or_stage("room",make())) {
         room.n+=delta
         let result:Result<Int32,Int32>=if reject {Err(7)} else {Ok(room.n)}
         result
-    }.unwrap()
+    }
 }"#;
 #[test]
-fn parallel_domains_staged_creation_is_invisible_until_commit_and_reclaims_cancelled_timers() {
+fn parallel_domains_staged_creation_publishes_after_completion_and_discards_revoked_entries() {
     let _serial = SERIAL
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -629,7 +638,8 @@ fn parallel_domains_staged_creation_is_invisible_until_commit_and_reclaims_cance
                 },
                 vm.interpreter_limits(),
             )
-            .unwrap();
+            .unwrap()
+            .expect("available path roots");
             vm.poll_tasks(128).unwrap();
             drive();
             probe.wait(1);
@@ -679,12 +689,13 @@ fn parallel_domains_staged_creation_is_invisible_until_commit_and_reclaims_cance
                     assert_eq!(*output.borrow(), vec![1, 0, 7]);
                 }
             }
-            if action != "commit" {
+            if action == "close" {
                 assert_eq!(vm.task_count(), 0);
                 assert!(vm.domains.borrow().entries.is_empty());
             }
             if matches!(action, "cancel" | "reject") {
-                assert_eq!(vm.domains.borrow().budget.bytes.get(), baseline);
+                assert_eq!(vm.task_count(), 1);
+                assert!(vm.domains.borrow().budget.bytes.get() > baseline);
             }
             if action != "close" {
                 unsafe {
@@ -729,13 +740,9 @@ fn allocation_budgets(exhaustive: bool) {
         let mut vm = VmEngine::with_mode(mode);
         vm.load_source(SOURCE)
             .unwrap_or_else(|error| panic!("{error}"));
-        let a = vm
-            .create_domain("make", &[InstanceValue::Int32(10)])
-            .unwrap();
         let b = vm
             .create_domain("make", &[InstanceValue::Int32(20)])
             .unwrap();
-        let baseline = vm.domains.borrow().budget.bytes.get();
         let allowances: Box<dyn Iterator<Item = usize>> = if exhaustive {
             Box::new(0..=32768)
         } else {
@@ -743,6 +750,11 @@ fn allocation_budgets(exhaustive: bool) {
         };
         let mut succeeded = false;
         for allowance in allowances {
+            vm.set_domain_limits(Default::default()).unwrap();
+            let a = vm
+                .create_domain("make", &[InstanceValue::Int32(10)])
+                .unwrap();
+            let baseline = vm.domains.borrow().budget.bytes.get();
             vm.set_domain_limits(DomainLimits {
                 max_state_bytes: baseline + allowance,
                 ..Default::default()
@@ -761,13 +773,12 @@ fn allocation_budgets(exhaustive: bool) {
                         ErrorCode::ResourceLimit,
                         "{mode:?}/{allowance}: {error}"
                     );
-                    assert_eq!(root_value(&vm, a.read_handle()), 10);
-                    assert_eq!(vm.domain_revision(a.read_handle()).unwrap(), 0);
-                    assert_eq!(
-                        vm.domains.borrow().budget.bytes.get(),
-                        baseline,
-                        "{mode:?}/{allowance}"
-                    );
+                    if vm.domains.borrow().get(a.read_handle()).is_ok() {
+                        assert_eq!(root_value(&vm, a.read_handle()), 10);
+                        assert_eq!(vm.domain_revision(a.read_handle()).unwrap(), 0);
+                        assert_eq!(vm.domains.borrow().budget.bytes.get(), baseline);
+                    }
+                    assert_eq!(root_value(&vm, b.read_handle()), 20);
                 }
                 other => panic!("unexpected domain outcome: {other:?}"),
             }
@@ -776,7 +787,7 @@ fn allocation_budgets(exhaustive: bool) {
             }
         }
         assert!(succeeded);
-        drop((a, b, vm));
+        drop((b, vm));
         drive();
         drop(scope);
         parent.cancel();

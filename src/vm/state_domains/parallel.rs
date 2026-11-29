@@ -2,7 +2,11 @@
 pub(crate) mod create;
 use super::*;
 use crate::runtime::parallel::pool;
-use std::{collections::BTreeMap, sync::Arc, task::Poll};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+    task::Poll,
+};
 use storage::parallel::{Computation, Creation, InputRoot};
 
 pub(super) enum Code {
@@ -28,7 +32,6 @@ impl Code {
         limits: InterpreterLimits,
         arena: &mut Arena,
     ) -> Result<Vec<u64>, Error> {
-        pool::check_cancelled()?;
         match self {
             Self::Interpreted { entry, name } => {
                 let module = entry.instantiate()?;
@@ -85,9 +88,25 @@ impl Drop for Scope {
             }
         }
         for registry in &context.registries {
-            let flights = std::mem::take(&mut registry.borrow_mut().parallel.flights);
-            for flight in flights.into_values() {
-                let _ = flight.handle.wait();
+            let mut domains = registry.borrow_mut();
+            let flights = std::mem::take(&mut domains.parallel.flights);
+            for mut flight in flights.into_values() {
+                let result = flight.handle.wait();
+                let (_, jobs, groups) = finish(&mut domains, None, &mut flight, result);
+                let mut jobs = jobs;
+                if let Some(staged) = flight.staged.take() {
+                    jobs.extend(staged.discard(&mut domains));
+                }
+                if let Some(executor) = domains.executor.upgrade() {
+                    drop(domains);
+                    for group in groups {
+                        executor.cancel_group(&group);
+                    }
+                    for job in jobs {
+                        executor.cancel(job);
+                    }
+                    domains = registry.borrow_mut();
+                }
             }
         }
     }
@@ -102,25 +121,31 @@ struct Attempt {
     order: u64,
     retries: usize,
 }
-type Access = Vec<(u64, bool, bool)>;
+pub(super) type Access = Vec<(u64, bool, bool)>;
 struct Flight {
+    grant: Arc<Mutex<Grant>>,
     access: Access,
-    versions: Vec<(DomainHandle, u64, u64, u64)>,
+    writes: Vec<DomainHandle>,
     handle: pool::Handle,
     staged: Option<pairs::paths::Staged>,
     // Includes local dependencies of statically embedded/AOT module entries.
     _module: LoadedModule,
     _charge: reads::Charge,
 }
+// A grant owns the live write roots until the worker has stopped, including
+// when its waiter disappears or the pool cancels the job before its first poll.
+struct Grant {
+    compute: Computation,
+    entered: bool,
+    completed: Option<Result<Computed, Error>>,
+}
 struct Computed {
-    roots: Vec<(u64, Arc<Root>)>,
+    charge: reads::Charge,
     output: Vec<u64>,
     batch: Option<outbox::PendingBatch>,
-    accepted: bool,
-    _charge: reads::Charge,
 }
 struct Job {
-    compute: Option<Computation>,
+    grant: Arc<Mutex<Grant>>,
     identity: u64,
     limits: DomainLimits,
     #[cfg(test)]
@@ -128,55 +153,44 @@ struct Job {
 }
 impl pool::Job for Job {
     fn poll(&mut self) -> Poll<Result<pool::Output, Error>> {
-        let mut compute = self.compute.take().unwrap();
+        let mut grant = self.grant.lock().unwrap();
+        let Grant {
+            compute,
+            entered,
+            completed,
+        } = &mut *grant;
         let session =
             outbox::Session::enter_worker(self.identity, compute.budget.clone(), self.limits);
-        let result = compute.invoke().and_then(|output| {
-            #[cfg(test)]
-            tests::completed_computation(&self.method)?;
-            pool::check_cancelled()?;
-            let accepted = pairs::transactions::accepts(&compute.info.signature.ret, &output);
+        *completed = Some(compute.invoke(entered).and_then(|output| {
             let output = values::result_words(&compute.info.signature.ret, output)?;
-            compute.charge.resize(
-                std::mem::size_of::<Computed>()
-                    + compute.roots.len() * std::mem::size_of::<(u64, Arc<Root>)>()
-                    + output.capacity() * 8,
-            )?;
-            let roots = compute
-                .roots
-                .into_iter()
-                .filter_map(|(id, _, root)| match root {
-                    InputRoot::Write(root) => Some((id, root)),
-                    InputRoot::Read(_) | InputRoot::Alias(_) => None,
-                    InputRoot::New => unreachable!(),
-                })
-                .collect();
-            Ok(Box::new(Computed {
-                roots,
+            let charge = reads::Charge::new(compute.budget.clone(), output.capacity() * 8)?;
+            Ok(Computed {
+                charge,
                 output,
                 batch: session.finish_worker(),
-                accepted,
-                _charge: compute.charge,
-            }) as pool::Output)
-        });
-        Poll::Ready(result)
+            })
+        }));
+        #[cfg(test)]
+        tests::completed_computation(&self.method)?;
+        Poll::Ready(Ok(Box::new(())))
     }
 }
-fn accesses(domains: &Domains, request: &Request) -> Result<Access, access::Rejection> {
+fn accesses(domains: &Domains, request: &Request) -> Result<Option<Access>, access::Rejection> {
     match &request.work {
         Work::Pair(pair) if pair.method.starts_with("$when/") => {
             if let Some(paths) = &pair.paths {
                 return paths.accesses(domains);
             }
-            Ok(pair
-                .handles
-                .iter()
-                .zip(&pair.info.signature.params)
-                .map(|(h, t)| (h.sequence, false, t.reference_type().unwrap().mutable))
-                .collect())
+            Ok(Some(
+                pair.handles
+                    .iter()
+                    .zip(&pair.info.signature.params)
+                    .map(|(h, t)| (h.sequence, false, t.reference_type().unwrap().mutable))
+                    .collect(),
+            ))
         }
         // Legacy turns, snapshots and proposals share a conservative global gate.
-        _ => Ok(vec![(0, false, true)]),
+        _ => Ok(Some(vec![(0, false, true)])),
     }
 }
 fn conflicts(a: &Access, b: &Access) -> bool {
@@ -302,23 +316,20 @@ fn drive_registry(registry: &Rc<RefCell<Domains>>) {
         })
         .collect();
     let mut cancel_jobs = Vec::new();
+    let mut cancel_groups = Vec::new();
     for id in completed {
         let mut flight = domains.parallel.flights.remove(&id).unwrap();
-        let result = flight.handle.take().unwrap().and_then(|output| {
-            output
-                .downcast::<Computed>()
-                .map(|value| *value)
-                .map_err(|_| invalid("Invalid domain worker result"))
-        });
-        if let Some(mut request) = domains.requests.remove(&id) {
-            if request.outcome.is_none() {
-                let result = if cancelled {
-                    DomainOutcome::Cancelled
-                } else {
-                    finish(&mut domains, &mut request, &mut flight, result)
-                };
-                request.finish(result);
-            }
+        let worker = flight.handle.take().unwrap().map(|_| ());
+        let mut request = domains.requests.remove(&id);
+        let mut active = request.as_mut().filter(|r| r.outcome.is_none());
+        let (outcome, jobs, groups) =
+            finish(&mut domains, active.as_deref_mut(), &mut flight, worker);
+        cancel_jobs.extend(jobs);
+        cancel_groups.extend(groups);
+        if let Some(request) = active {
+            request.finish(outcome);
+        }
+        if let Some(request) = request {
             domains.requests.insert(id, request);
         }
         if let Some(staged) = flight.staged.take() {
@@ -352,7 +363,12 @@ fn drive_registry(registry: &Rc<RefCell<Domains>>) {
             continue;
         }
         let access = match accesses(&domains, &request) {
-            Ok(access) => access,
+            Ok(Some(access)) => access,
+            Ok(None) => {
+                // An earlier grant owns the state used as a directory key.
+                domains.requests.insert(id, request);
+                break;
+            }
             Err(reason) => {
                 request.access_error = Some(reason);
                 request.finish(DomainOutcome::Failed(invalid(
@@ -431,6 +447,9 @@ fn drive_registry(registry: &Rc<RefCell<Domains>>) {
     let executor = domains.executor.upgrade();
     drop(domains);
     if let Some(executor) = executor {
+        for group in cancel_groups {
+            executor.cancel_group(&group);
+        }
         for job in cancel_jobs {
             executor.cancel(job);
         }
@@ -497,7 +516,7 @@ fn prepare(
                 root.untrack();
             }
         }
-        let mut versions = Vec::new();
+        let mut writes = Vec::new();
         let mut roots = Vec::new();
         for (handle, ty) in pair.handles.iter().zip(&pair.info.signature.params) {
             let domain = domains.get(*handle)?;
@@ -506,7 +525,9 @@ fn prepare(
                 .revision
                 .checked_add(u64::from(write))
                 .ok_or_else(|| limited("Domain revision exhausted"))?;
-            versions.push((*handle, domain.revision, domain.code, domain.schema));
+            if write {
+                writes.push(*handle);
+            }
             let Some(root) = domain.root.as_ref() else {
                 roots.push((handle.sequence, domain.ty.clone(), InputRoot::New));
                 continue;
@@ -515,16 +536,8 @@ fn prepare(
                 handle.sequence,
                 domain.ty.clone(),
                 if write {
-                    InputRoot::Write({
-                        let candidate = root.snapshot(&domain.ty, domains.budget.clone())?;
-                        #[cfg(test)]
-                        let candidate = {
-                            let mut candidate = candidate;
-                            candidate.untrack();
-                            candidate
-                        };
-                        Arc::new(candidate)
-                    })
+                    // Fill this slot only after fallible preparation succeeds.
+                    InputRoot::New
                 } else {
                     InputRoot::Read(root.clone())
                 },
@@ -541,11 +554,11 @@ fn prepare(
         let flight_charge = reads::Charge::new(
             domains.budget.clone(),
             std::mem::size_of::<Flight>()
-                + versions.capacity() * std::mem::size_of::<(DomainHandle, u64, u64, u64)>()
+                + writes.capacity() * std::mem::size_of::<DomainHandle>()
                 + access.capacity() * std::mem::size_of::<(u64, bool, bool)>(),
         )?;
-        let compute = Computation {
-            charge: packet_charge,
+        let mut compute = Computation {
+            _charge: packet_charge,
             creations,
             roots,
             words: pair.words.clone(),
@@ -558,22 +571,43 @@ fn prepare(
         let limits = domains.limits;
         #[cfg(test)]
         let method = pair.method.clone();
-        let handle = spawner.submit(Box::new(move || {
+        for (id, _, slot) in &mut compute.roots {
+            if matches!(slot, InputRoot::New) {
+                if let Some(root) = domains.entries.get_mut(id).unwrap().root.take() {
+                    *slot = InputRoot::Write(root);
+                }
+            }
+        }
+        let grant = Arc::new(Mutex::new(Grant {
+            compute,
+            entered: false,
+            completed: None,
+        }));
+        let worker_grant = grant.clone();
+        let submitted = spawner.submit(Box::new(move || {
             Ok(Box::new(Job {
-                compute: Some(compute),
+                grant: worker_grant,
                 identity,
                 limits,
                 #[cfg(test)]
                 method,
             }))
-        }))?;
+        }));
+        let handle = match submitted {
+            Ok(handle) => handle,
+            Err(error) => {
+                restore_roots(domains, &mut grant.lock().unwrap().compute);
+                return Err(error);
+            }
+        };
         handle.observe(wake.clone());
-        Ok((handle, module, versions, flight_charge))
+        Ok((handle, module, writes, flight_charge, grant))
     })();
     match result {
-        Ok((handle, module, versions, flight_charge)) => Ok(Flight {
+        Ok((handle, module, writes, flight_charge, grant)) => Ok(Flight {
+            grant,
             access,
-            versions,
+            writes,
             handle,
             staged,
             _module: module,
@@ -587,116 +621,114 @@ fn prepare(
         }
     }
 }
+fn restore_roots(domains: &mut Domains, compute: &mut Computation) {
+    for (id, _, slot) in &mut compute.roots {
+        if let InputRoot::Write(root) = std::mem::replace(slot, InputRoot::New) {
+            if let Some(domain) = domains.entries.get_mut(id) {
+                domain.root = Some(root);
+            }
+        }
+    }
+}
+
 fn finish(
     domains: &mut Domains,
-    request: &mut Request,
+    mut request: Option<&mut Request>,
     flight: &mut Flight,
-    result: Result<Computed, Error>,
-) -> DomainOutcome {
+    worker: Result<(), Error>,
+) -> (DomainOutcome, Vec<TaskId>, Vec<TaskGroup>) {
+    let mut grant = flight.grant.lock().unwrap();
+    let completed = grant.completed.take();
+    restore_roots(domains, &mut grant.compute);
     let result = (|| {
-        let computed = result?;
-        for (handle, revision, code, schema) in &flight.versions {
-            let domain = domains.get(*handle).inspect_err(|error| {
-                request.access_error = Some(access::classify(domains, &[*handle], error));
-            })?;
-            if (domain.revision, domain.code, domain.schema) != (*revision, *code, *schema) {
-                return Err(invalid("Domain grant changed before commit"));
+        let computed = match completed {
+            Some(result) => result?,
+            None => {
+                worker?;
+                return Err(invalid("Domain worker stopped before execution"));
             }
-        }
+        };
         if let Some(staged) = &flight.staged {
             staged.validate(domains).map_err(|reason| {
-                request.access_error = Some(reason);
-                invalid("Staged directory publication revoked")
+                if let Some(r) = request.as_deref_mut() {
+                    r.access_error = Some(reason);
+                }
+                reason.when_error()
             })?;
         }
-        let Work::Pair(pair) = &request.work else {
-            unreachable!()
-        };
-        let output = pair.output.as_ref();
-        let value = if output.is_some() {
-            InstanceValue::Unit
-        } else {
-            InstanceValue::from_bits(
-                &pair.info.signature.ret,
-                computed.output.first().copied().unwrap_or(0),
-            )
-            .ok_or_else(|| invalid("Invalid domain scalar result"))?
-        };
-        let reads = if pair.readonly() && output.is_none_or(|output| output.snapshot) {
-            Some(reads::ReadSet::capture_many(domains, &pair.handles)?)
-        } else {
-            None
-        };
-        let extra = computed
-            .output
-            .capacity()
-            .saturating_sub(output.map_or(0, |output| output.words.borrow().capacity()))
-            .checked_mul(8)
-            .ok_or_else(|| limited("Domain result size overflow"))?;
-        let bytes = domains
-            .request_bytes
-            .checked_add(extra)
-            .filter(|n| *n <= domains.limits.max_request_bytes)
-            .ok_or_else(|| limited("Domain request byte limit exceeded"))?;
         let mut batch = computed.batch.map(outbox::PendingBatch::into_local);
-        if computed.accepted {
-            if let Some(batch) = &mut batch {
-                batch.prepare(domains).map_err(|status| {
-                    let token = batch.failed_target.unwrap_or(0);
-                    request.access_error = Some(match status {
-                        commits::Status::OutboxFull => access::Rejection::OutboxFull(token),
-                        commits::Status::OutboxClosed => access::Rejection::OutboxClosed(token),
-                        _ => access::Rejection::InvalidAccess,
-                    });
-                    invalid("Operation outbox publication refused")
-                })?;
-            }
-        }
-        let mut retired = Vec::new();
-        retired
-            .try_reserve_exact(computed.roots.len())
-            .map_err(|_| limited("Domain retirement allocation failed"))?;
-        // Control-thread publication is the sole commit point. All encoding and
-        // capacity checks precede it; cancellation is serialized by this driver.
-        domains.request_bytes = bytes;
-        request.charge += extra;
-        request.parallel_output = Some(computed._charge);
-        if let Some(output) = output {
-            *output.words.borrow_mut() = computed.output;
-        }
-        request.observed_reads = reads;
-        if computed.accepted {
-            for (id, root) in computed.roots {
-                let domain = domains.entries.get_mut(&id).unwrap();
-                retired.push(domain.root.replace(root));
-                if pair
-                    .handles
-                    .iter()
-                    .zip(&pair.info.signature.params)
-                    .any(|(h, ty)| h.sequence == id && ty.reference_type().unwrap().mutable)
-                {
-                    domain.revision += 1;
+        if let Some(batch) = &mut batch {
+            batch.prepare(domains).map_err(|status| {
+                let token = batch.failed_target.unwrap_or(0);
+                match status {
+                    commits::Status::OutboxFull => access::Rejection::OutboxFull(token),
+                    commits::Status::OutboxClosed => access::Rejection::OutboxClosed(token),
+                    _ => access::Rejection::InvalidAccess,
                 }
+                .when_error()
+            })?;
+        }
+        let mut value = InstanceValue::Unit;
+        if let Some(request) = request {
+            let Work::Pair(pair) = &request.work else {
+                unreachable!()
+            };
+            if pair.readonly() && pair.output.as_ref().is_none_or(|o| o.snapshot) {
+                request.observed_reads =
+                    Some(reads::ReadSet::capture_many(domains, &pair.handles)?);
             }
-            if let Some(staged) = &mut flight.staged {
-                staged.publish(domains);
+            if let Some(output) = &pair.output {
+                let extra = computed
+                    .output
+                    .capacity()
+                    .saturating_sub(output.words.borrow().capacity())
+                    .checked_mul(8)
+                    .ok_or_else(|| limited("Domain result size overflow"))?;
+                let bytes = domains
+                    .request_bytes
+                    .checked_add(extra)
+                    .filter(|n| *n <= domains.limits.max_request_bytes)
+                    .ok_or_else(|| limited("Domain request byte limit exceeded"))?;
+                domains.request_bytes = bytes;
+                request.charge += extra;
+                request.parallel_output = Some(computed.charge);
+                *output.words.borrow_mut() = computed.output;
+            } else {
+                value = InstanceValue::from_bits(
+                    &pair.info.signature.ret,
+                    computed.output.first().copied().unwrap_or(0),
+                )
+                .ok_or_else(|| invalid("Invalid domain scalar result"))?;
             }
-            if let Some(batch) = &mut batch {
-                batch.publish();
-                batch.wake();
+        }
+        for handle in &flight.writes {
+            if let Some(domain) = domains.entries.get_mut(&handle.sequence) {
+                domain.revision += 1;
             }
+        }
+        if let Some(staged) = &mut flight.staged {
+            staged.publish(domains);
+        }
+        if let Some(batch) = &mut batch {
+            batch.publish();
+            batch.wake();
         }
         Ok(value)
     })();
-    match result {
+    let mut jobs = Vec::new();
+    let mut groups = Vec::new();
+    let outcome = match result {
         Ok(value) => DomainOutcome::Value(value),
         Err(error) => {
-            if request.access_error.is_none() && error.code() == ErrorCode::ResourceLimit {
-                request.access_error = Some(access::Rejection::ResourceLimit);
+            if grant.entered {
+                for handle in &flight.writes {
+                    pairs::isolate_write(domains, handle.sequence, &error, &mut jobs, &mut groups);
+                }
             }
             DomainOutcome::Failed(error)
         }
-    }
+    };
+    (outcome, jobs, groups)
 }
 
 struct Gate;

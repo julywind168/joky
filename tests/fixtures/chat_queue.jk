@@ -79,7 +79,7 @@ fn verify_conflicts_and_independence() @suspends {
     let extra = domain.directory(1)
     let routes = extra.handle()
     let name = "independent"
-    when (room: Room = routes.get_or_stage(name, new_room(name.clone()))) {}!
+    when (room: Room = routes.get_or_stage(name, new_room(name.clone()))) {}
     var accepted = domain.commit_set(independent)
     accepted.wait()!
     check.assert(balance(&alice) == 400, "unrelated state writes do not conflict")
@@ -247,7 +247,7 @@ fn verify_room_resolution_changes_before_operation() @suspends {
     check.assert(balance(&alice) == 300, "each dynamic operation charges exactly once")
 }
 fn verify_chat_queue_domain() @suspends {
-    verify_move_rollback()
+    verify_move_checks_destination_before_departure()
     verify_retired_rooms_and_cleanup_budget()
     verify_unavailable_control_eviction()
     verify_room_resolution_changes_before_operation()
@@ -297,7 +297,7 @@ fn verify_retired_rooms_and_cleanup_budget() @suspends {
     let fresh = room_handle(ctx, &name)!
     check.assert(!domain.remove_named_if(host.rooms, &name, empty)!, "occupied rooms survive conditional deletion")
     let denied = "third"
-    match join(ctx, carol.handle(), denied) { Failed(DirectoryFull(_)) => {}, _ => check.assert(false, "directory capacity rejects before departure") }
+    check.assert(isolate { join(ctx, carol.handle(), denied) }.is_err(), "directory capacity rejects before departure")
     check.assert(domain.query_from(fresh.read_only(), member_value, 3)!, "failed creation preserves old membership")
 }
 
@@ -321,7 +321,7 @@ fn verify_unavailable_control_eviction() @suspends {
 }
 
 fn retire_test_room(room: &mut Room, _: Unit) { mem.replace(&mut room.name, "retired"); }
-fn verify_move_rollback() @suspends {
+fn verify_move_checks_destination_before_departure() @suspends {
     let f = fixture()
     let stop = outbox.create(1, 0)
     var output = outbox.create_with_policy(8, 1024, outbox.Overflow.Disconnect(stop.handle()))
@@ -332,8 +332,8 @@ fn verify_move_rollback() @suspends {
     check.assert(handle_line(f.ctx, 2, "balance"), "fill destination queue")
     let name = "other"
     domain.write_to(f.other.handle(), retire_test_room, {})!
-    match join(f.ctx, alice.handle(), name) {
-        Rejected(Stale) => {}, _ => { check.assert(false, "retired destination rejects after preparing departure") }
+    match join(f.ctx, alice.handle(), name.clone()) {
+        Err(Stale) => {}, _ => { check.assert(false, "retired destination rejects before departure") }
     }
     check.assert(domain.read_from(alice.read_handle(), room_name_view)!! == "r", "failed moves preserve account room")
     check.assert(domain.query_from(f.room.read_handle(), member_value, 1)!, "failed moves preserve old membership")
@@ -344,4 +344,9 @@ fn verify_move_rollback() @suspends {
     expect_message(&mut next_output, "balance 5\n")
     check.assert(handle_line(f.ctx, 2, "balance"), "sentinel after rejected arrival")
     expect_message(&mut next_output, "balance 5\n")
+    check.assert(f.ctx.rooms.remove_named(&name, f.other.read_handle()), "free a directory slot")
+    domain.write_to(f.room.handle(), fixture_remove_member, 1)!
+    let missing = "unclaimed"
+    check.assert(join(f.ctx, alice.handle(), missing.clone()).is_err(), "stale member cannot open a room")
+    check.assert(room_handle(f.ctx, &missing).is_none(), "rejected move leaves the directory slot free")
 }

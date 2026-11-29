@@ -1,3 +1,4 @@
+import joky/task
 import joky/domain
 import joky/mem
 import joky/check
@@ -24,17 +25,17 @@ fn lifecycle() @suspends ->Int32 {
     next.n+=1
     next.n
  } aliased {next.n}
- assert(result.unwrap()==2)
+ assert(result==2)
  let name="房间🙂"
  let result=when(mut next:Room=rooms.get_or_stage(name,make_room(name.clone()))) { next.n+=1; next.n }
- assert(result.unwrap()==3)
+ assert(result==3)
  let name="another"
- match when(mut next:Room=rooms.get_or_stage(name,make_room(name.clone()))) {next.n} {
-   Err(DirectoryFull(_))=>{},_=>assert(false)
+ match isolate { when(mut next:Room=rooms.get_or_stage(name,make_room(name.clone()))) {next.n} } {
+   Err(_)=>{},_=>assert(false)
  }
  let room_name="房间🙂"
  let handle=domain.lookup_named_write::<Room>(rooms,&room_name)!
- assert(when(handle){handle.n}.unwrap()==3)
+ assert(when(handle){handle.n}==3)
  rooms.remove_named(&room_name,handle.read_only())
  let name="rollback"
  let result=when(mut account,mut next:Room=rooms.get_or_stage(name,make_room(name.clone()))) {
@@ -42,28 +43,29 @@ fn lifecycle() @suspends ->Int32 {
    let result:Result<Unit,Int32>=Err(1)
    result
  }
- assert(match result { Rejected(1) => true, _ => false })
+ assert(match result { Err(1) => true, _ => false })
  let rollback_name="rollback"
- assert(domain.lookup_named::<Room>(rooms,&rollback_name).is_none())
- assert(when(account){account.n}.unwrap()==0)
+ let created = domain.lookup_named::<Room>(rooms,&rollback_name)!
+ assert(rooms.remove_named(&rollback_name,created))
+ assert(when(account){account.n}==99)
     let present="房间🙂"
-    when "publish owned root" (room:Room=rooms.get_or_stage(present,make_room(present.clone()))) {}!
+    when "publish owned root" (room:Room=rooms.get_or_stage(present,make_room(present.clone()))) {}
     assert(!domain.remove_named_if(rooms,&room_name,empty)!)
     let current=domain.lookup_named_write::<Room>(rooms,&room_name)!
-    when(mut current){current.n=0}!
+    when(mut current){current.n=0}
     assert(domain.remove_named_if(rooms,&room_name,empty)!)
     assert(domain.lookup_named::<Room>(rooms,&room_name).is_none())
     let mailbox=outbox.create(1,1)
     let target=mailbox.handle()
     let bytes="too large".into_bytes()
     let name="message rollback"
-    match when (mut account, room:Room=rooms.get_or_stage(name,make_room(name.clone()))) {
+    match isolate { when (mut account, room:Room=rooms.get_or_stage(name,make_room(name.clone()))) {
         account.n=55
         outbox.emit(target,bytes)
-    } { Err(OutboxFull(_))=>{}, _=>assert(false) }
+    } } { Err(_)=>{}, _=>assert(false) }
     let name="message rollback"
     assert(domain.lookup_named::<Room>(rooms,&name).is_none())
-    assert(when(account){account.n}.unwrap()==0)
+    assert(isolate { when(account){account.n} }.is_err())
     directory.close()
     owner.close()
     24

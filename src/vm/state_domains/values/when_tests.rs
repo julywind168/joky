@@ -6,7 +6,7 @@ struct S{n:Int32}
 fn make(n:Int32)->S{S{n:n}}
 fn read(s:&S)->Int32{s.n}
 fn operation(h:domain.WriteHandle<S>,a:Int32,b:Int32) @suspends ->Int32 {
-    when "update" (mut h) {h.n+=a+b; h.n}.unwrap()
+    when "update" (mut h) {h.n+=a+b; h.n}
 }
 "#;
 const ENTRY: &str = "$when/named/4:main/9:operation/6:757064617465";
@@ -117,14 +117,14 @@ fn state_domains_when_queued_contracts_rebind_and_reject_incompatible_publicatio
 }
 
 #[test]
-fn state_domains_when_preflight_and_body_failure_preserve_all_roots() {
+fn state_domains_when_preflight_preserves_roots_and_traps_isolate_only_writers() {
     use crate::runtime::arena::TRANSFER_FAIL;
     let source = r#"import joky/domain import joky/mem
 struct S{n:Int32,text:String}
 fn make(n:Int32)->S{S{n:n,text:"state"}}
 fn read(s:&S)->Int32{s.n}
 fn operation(a:domain.WriteHandle<S>,b:domain.WriteHandle<S>,c:domain.ReadHandle<S>,zero:Int32) @suspends ->Int32 {
-    when "update" (mut a,mut b,c) {mem.swap(&mut a.text,&mut b.text); a.n=c.n; b.n=99; a.n/zero}.unwrap()
+    when "update" (mut a,mut b,c) {mem.swap(&mut a.text,&mut b.text); a.n=c.n; b.n=99; a.n/zero}
 }"#;
     for mode in [VmMode::Jit, VmMode::Interpreter] {
         for before_entry in [true, false] {
@@ -165,6 +165,10 @@ fn operation(a:domain.WriteHandle<S>,b:domain.WriteHandle<S>,c:domain.ReadHandle
                 before_entry.then_some(access::Rejection::ResourceLimit)
             );
             for (index, owner) in owners.iter().enumerate() {
+                if !before_entry && index < 2 {
+                    assert!(vm.domain_revision(owner.read_handle()).is_err());
+                    continue;
+                }
                 read(&mut vm, owner.read_handle(), index as i32 + 1);
                 assert_eq!(vm.domain_revision(owner.read_handle()).unwrap(), 0);
             }
@@ -177,12 +181,12 @@ fn operation(a:domain.WriteHandle<S>,b:domain.WriteHandle<S>,c:domain.ReadHandle
 }
 
 #[test]
-fn state_domains_when_candidate_budget_failures_and_business_rejection_refund_every_root() {
+fn state_domains_when_business_error_keeps_owned_writes_and_advances_revisions() {
     let source = r#"import joky/domain import joky/mem
 struct S{n:Int32,text:String}
 fn make(n:Int32)->S{S{n:n,text:"unchanged"}}
 fn read(s:&S)->Int32{s.n}
-fn operation(a:domain.WriteHandle<S>,b:domain.WriteHandle<S>) @suspends ->domain.Outcome<String,String> {
+fn operation(a:domain.WriteHandle<S>,b:domain.WriteHandle<S>) @suspends ->Result<String,String> {
     when "update" (mut a,mut b) {
         mem.swap(&mut a.text,&mut b.text); a.n=90; b.n=91;
         let rejected:Result<String,String>=Err("business rejection"); rejected
@@ -205,58 +209,29 @@ fn operation(a:domain.WriteHandle<S>,b:domain.WriteHandle<S>) @suspends ->domain
             .ret
             .scalar_types()
             .len();
-        let budget = vm.domains.borrow().budget.clone();
-        let baseline = budget.bytes.get();
-        let live = crate::runtime::arena::LIVE.with(Cell::get);
-        let mut succeeded = false;
-        let mut failures = 0;
-        for allowance in (0..=100_000).step_by(97) {
-            let output = Rc::new(RefCell::new(vec![0; width]));
-            let mut request = pairs::submit_values(
-                &vm.domains,
-                &[a.write_handle(), b.write_handle()],
-                &module,
-                ENTRY,
-                vec![],
-                pairs::ValueOutput {
-                    words: output.clone(),
-                    snapshot: false,
-                },
-                vm.interpreter_limits(),
-            )
-            .unwrap();
-            budget.limit.set(baseline + allowance);
-            vm.poll_tasks(10000).unwrap();
-            let (outcome, rejection) = request.take_access_result().unwrap();
-            budget.limit.set(DomainLimits::default().max_state_bytes);
-            match outcome {
-                DomainOutcome::Value(_) => {
-                    assert_eq!(rejection, None);
-                    assert_eq!(output.borrow()[0], 1);
-                    succeeded = true;
-                }
-                DomainOutcome::Failed(error) => {
-                    assert_eq!(error.code(), ErrorCode::ResourceLimit);
-                    assert_eq!(rejection, Some(access::Rejection::ResourceLimit));
-                    failures += 1;
-                }
-                other => panic!("Unexpected transaction result: {other:?}"),
-            }
-            read(&mut vm, a.read_handle(), 10);
-            read(&mut vm, b.read_handle(), 20);
-            assert_eq!(vm.domain_revision(a.read_handle()).unwrap(), 0);
-            assert_eq!(vm.domain_revision(b.read_handle()).unwrap(), 0);
-            assert_eq!(
-                budget.bytes.get(),
-                baseline,
-                "{mode:?}: allowance {allowance}"
-            );
-            assert_eq!(crate::runtime::arena::LIVE.with(Cell::get), live);
-            if succeeded {
-                break;
-            }
-        }
-        assert!(succeeded && failures > 5);
+        let output = Rc::new(RefCell::new(vec![0; width]));
+        let mut request = pairs::submit_values(
+            &vm.domains,
+            &[a.write_handle(), b.write_handle()],
+            &module,
+            ENTRY,
+            vec![],
+            pairs::ValueOutput {
+                words: output.clone(),
+                snapshot: false,
+            },
+            vm.interpreter_limits(),
+        )
+        .unwrap();
+        vm.poll_tasks(10000).unwrap();
+        let (outcome, rejection) = request.take_access_result().unwrap();
+        assert!(matches!(outcome, DomainOutcome::Value(_)), "{outcome:?}");
+        assert_eq!(rejection, None);
+        assert_eq!(output.borrow()[0], 1);
+        read(&mut vm, a.read_handle(), 90);
+        read(&mut vm, b.read_handle(), 91);
+        assert_eq!(vm.domain_revision(a.read_handle()).unwrap(), 1);
+        assert_eq!(vm.domain_revision(b.read_handle()).unwrap(), 1);
         a.close();
         b.close();
         assert_eq!(vm.domains.borrow().usage(), (0, 0, 0, 0));

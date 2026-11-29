@@ -15,6 +15,7 @@ struct Constructor {
 }
 impl pool::Job for Constructor {
     fn poll(&mut self) -> Poll<Result<pool::Output, Error>> {
+        pool::check_cancelled()?;
         Poll::Ready(
             Root::construct_with(
                 &self.info,

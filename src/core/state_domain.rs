@@ -136,7 +136,7 @@ pub(crate) fn infer(
     bodies: &HashMap<String, FunctionPlan>,
 ) {
     let safe = safe_bodies(functions, bodies, false);
-    let transactions = safe_bodies(functions, bodies, true);
+    let with_outbox = safe_bodies(functions, bodies, true);
     for (name, info) in functions {
         info.domain_request_entry = info.suspends
             && info.signature.params.len() == 1
@@ -151,7 +151,7 @@ pub(crate) fn infer(
                 .iter()
                 .all(|ty| state_root(&ty.reference_type().unwrap().target, &bodies[name]));
         let values = (safe.contains(name)
-            || name.starts_with("$when/") && transactions.contains(name))
+            || name.starts_with("$when/") && with_outbox.contains(name))
             && value_eligible(info)
             && info.signature.params[..access_count(info)]
                 .iter()

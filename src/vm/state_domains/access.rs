@@ -19,6 +19,14 @@ pub(super) enum Rejection {
     DirectoryFull(u64) = 11,
 }
 impl Rejection {
+    pub(super) fn when_error(self) -> Error {
+        let message = format!("when access failed: {self:?}");
+        if self == Self::ResourceLimit {
+            limited(&message)
+        } else {
+            invalid(&message)
+        }
+    }
     pub(super) fn status(self) -> u64 {
         match self {
             Self::Closed => 1,
@@ -34,17 +42,6 @@ impl Rejection {
             Self::DirectoryFull(_) => 11,
         }
     }
-    pub(super) fn payload(self) -> u64 {
-        match self {
-            Self::OutboxFull(token)
-            | Self::OutboxClosed(token)
-            | Self::Missing(token)
-            | Self::Aliased(token)
-            | Self::DirectoryFull(token) => token,
-            _ => 0,
-        }
-    }
-
     pub(super) fn from_error(error: &Error) -> Self {
         match error.code() {
             ErrorCode::ResourceLimit => Self::ResourceLimit,

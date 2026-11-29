@@ -19,7 +19,7 @@ fn main() @suspends {
         let b = "two".into_bytes()
         output.send(&a)
         output.send(&b)
-    }!
+    }
     output.seal()
     output.seal()
     when (mut state) {
@@ -27,19 +27,19 @@ fn main() @suspends {
         let late = "late".into_bytes()
         output.send(&late)
         abort.send(&late)
-    }!
+    }
     check.assert(String.from_utf8(queue.receive()!)! == "one", "seal preserves first committed message")
     check.assert(String.from_utf8(queue.receive()!)! == "two", "late Disconnect send preserves FIFO")
     check.assert(queue.receive().is_none(), "sealed empty queue ends receive")
     check.assert(String.from_utf8(control.receive()!)! == "late", "seal never triggers abort control")
     var reject = outbox.create(2, 16)
     let target = reject.handle()
-    when (mut state) { let bytes = "kept".into_bytes(); target.send(&bytes) }!
+    when (mut state) { let bytes = "kept".into_bytes(); target.send(&bytes) }
     target.seal()
-    check.assert(match when (mut state) { state.value = 0; let bytes = "late".into_bytes(); target.send(&bytes) } {
-        Err(OutboxClosed(_)) => true, _ => false
+    check.assert(match isolate { when (state) { let bytes = "late".into_bytes(); target.send(&bytes) } } {
+        Err(_) => true, _ => false
     }, "Reject seal rejects the entire commit")
-    check.assert(when(state) { state.value }! == 42, "rejected send does not publish state")
+    check.assert(when(state) { state.value } == 42, "rejected send does not publish state")
     target.close()
     check.assert(reject.receive().is_none(), "explicit close still discards sealed output")
     var empty = outbox.create(1, 0)

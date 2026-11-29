@@ -1,4 +1,4 @@
-//! A grant pins shared roots; only private candidates move into the invocation arena.
+//! A grant pins shared roots and lends exclusive write graphs to the invocation arena.
 use super::*;
 use std::sync::Arc;
 
@@ -33,7 +33,7 @@ pub(in super::super) struct Creation {
     pub words: Vec<u64>,
 }
 pub(in super::super) struct Computation {
-    pub charge: reads::Charge,
+    pub _charge: reads::Charge,
     pub creations: Vec<Creation>,
     pub roots: Vec<(u64, Type, InputRoot)>,
     pub words: Vec<u64>,
@@ -43,8 +43,9 @@ pub(in super::super) struct Computation {
     pub budget: std::sync::Arc<Budget>,
 }
 impl Computation {
-    pub fn invoke(&mut self) -> Result<Vec<u64>, Error> {
+    pub fn invoke(&mut self, entered: &mut bool) -> Result<Vec<u64>, Error> {
         for creation in self.creations.drain(..) {
+            crate::runtime::parallel::pool::check_cancelled()?;
             let root = Root::construct_with(
                 &creation.info,
                 &creation.words,
@@ -93,19 +94,24 @@ impl Computation {
                 })
                 .sum(),
         )?;
+        let input = decode_input(&self.info, &self.words, &mut arena)?;
+        // Decoding owning captures can grow the same allocation list.
         arena.reserve_transfer(graphs.iter().map(|(_, g)| g.allocations.len()).sum())?;
+        crate::runtime::parallel::pool::check_cancelled()?;
+        *entered = true;
         for (index, graph) in &graphs {
             let InputRoot::Write(root) = &mut self.roots[*index].2 else {
                 unreachable!()
             };
-            let root = Arc::get_mut(root).expect("exclusive write candidate");
+            let root = Arc::get_mut(root).expect("exclusive write grant");
             root.arena.transfer_reserved(&mut arena, &graph.allocations);
             unsafe {
                 Buffer::migrate_metadata(&graph.buffers, &arena);
             }
         }
-        let mut result = decode_input(&self.info, &self.words, &mut arena)
-            .and_then(|input| self.code.invoke(&input, self.limits, &mut arena))
+        let mut result = self
+            .code
+            .invoke(&input, self.limits, &mut arena)
             .and_then(|raw| encode_output(&self.info.signature.ret, raw, &mut arena));
         let mut after = Vec::new();
         let prepare = (|| {
@@ -119,7 +125,7 @@ impl Computation {
                 let InputRoot::Write(root) = &mut self.roots[*index].2 else {
                     unreachable!()
                 };
-                let root = Arc::get_mut(root).expect("exclusive write candidate");
+                let root = Arc::get_mut(root).expect("exclusive write grant");
                 let graph = unsafe { Buffer::owning_allocations(&arena, root.owner_pointers()?)? };
                 if after.iter().any(|g: &crate::runtime::buffer::OwningGraph| {
                     g.buffers.iter().any(|p| graph.buffers.contains(p))
@@ -150,7 +156,7 @@ impl Computation {
                 let InputRoot::Write(root) = &mut self.roots[*index].2 else {
                     unreachable!()
                 };
-                let root = Arc::get_mut(root).expect("exclusive write candidate");
+                let root = Arc::get_mut(root).expect("exclusive write grant");
                 arena.transfer_reserved(&mut root.arena, &graph.allocations);
                 unsafe {
                     Buffer::migrate_metadata(&graph.buffers, &root.arena);
@@ -162,7 +168,7 @@ impl Computation {
                 let InputRoot::Write(root) = &mut self.roots[*index].2 else {
                     unreachable!()
                 };
-                let root = Arc::get_mut(root).expect("exclusive write candidate");
+                let root = Arc::get_mut(root).expect("exclusive write grant");
                 root.release_owners(&mut arena);
             }
         }

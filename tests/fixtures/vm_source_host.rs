@@ -20,7 +20,7 @@ fn hold(directory:domain.DirectoryHandle) @suspends {
     task.sleep(100s)
 }
 fn probe(directory:domain.DirectoryHandle) @suspends ->Int32 {
-    match domain.lookup::<Room>(directory,1) {Some(h)=>when "read" (h) {h.value+answer()}.unwrap(),None=>-1}
+    match domain.lookup::<Room>(directory,1) {Some(h)=>when "read" (h) {h.value+answer()},None=>-1}
 }
 "#;
 #[derive(Default)]

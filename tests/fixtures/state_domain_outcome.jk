@@ -9,10 +9,10 @@ fn assert(ok: Bool) { check.assert(ok, "domain outcome") }
 impl State {
     fn accept(&mut self) -> Result<String, String> { self.n += 1; Ok("committed") }
 }
-fn accept(state: domain.WriteHandle<State>) @suspends -> domain.Outcome<String, String> {
+fn accept(state: domain.WriteHandle<State>) @suspends -> Result<String, String> {
     when (mut state) { state.n += 1; Ok("committed") }
 }
-fn reject(state: domain.WriteHandle<State>) @suspends -> domain.Outcome<String, String> {
+fn reject(state: domain.WriteHandle<State>) @suspends -> Result<String, String> {
     when (mut state) { state.n = 99; Err("rejected") }
 }
 fn forward(value: domain.Outcome<String, String>) -> domain.Outcome<Int32, String> {
@@ -32,37 +32,33 @@ fn mapped(value: domain.Outcome<String, String>, expected: Int32) -> Result<Stri
     assert(failed_calls == if expected == 2 { 1 } else { 0 })
     result
 }
+fn explicit_outcomes() @suspends {
+    let accepted: domain.Outcome<String, String> = domain.Outcome.Committed("committed")
+    assert(accepted.is_committed())
+    assert(forward(accepted)! == 24)
+    match forward(failed()) { Failed(Closed) => {}, _ => assert(false) }
+    match denied() { Rejected(error) => assert(error == "denied"), _ => assert(false) }
+    let value: domain.Outcome<String, String> = domain.Outcome.Committed("committed")
+    assert(mapped(value, 0)! == "committed")
+    let value: domain.Outcome<String, String> = domain.Outcome.Rejected("denied")
+    assert(mapped(value, 1).err()! == "denied")
+    assert(mapped(failed(), 2).err()! == "access")
+    assert(failed().committed().is_none())
+    assert(isolate { failed().unwrap() }.is_err())
+}
 fn lifecycle() @suspends -> Int32 {
     let owner = domain.create(make, {})
     let state = owner.handle()
-    assert(forward(accept(state))! == 24)
+    assert(accept(state)! == "committed")
     assert(state.accept()! == "committed")
-    match forward(reject(state)) { Rejected(error) => assert(error == "rejected"), _ => assert(false) }
-    assert(when (state) { state.n }! == 2)
-    let _ = accept(state)
-    assert(when (state) { state.n }! == 3)
-    match forward(failed()) { Failed(Closed) => {}, _ => assert(false) }
-    let access: domain.Outcome<String, String> = domain.Outcome.Failed(domain.DomainAccessError.OutboxFull(7))
-    match forward(access) { Failed(OutboxFull(id)) => assert(id == 7), _ => assert(false) }
-    match denied() { Rejected(error) => assert(error == "denied"), _ => assert(false) }
-    let no_room: Result<Option<String>, domain.DomainAccessError> = when (state) { None }
-    assert(no_room!.is_none())
-    let nested: domain.Outcome<Result<Int32, String>, String> = when (state) { Ok(Err("inner")) }
+    assert(reject(state).err()! == "rejected")
+    assert(when (state) { state.n } == 99)
+    let no_room: Option<String> = when (state) { None }
+    assert(no_room.is_none())
+    let nested: Result<Result<Int32, String>, String> = when (state) { Ok(Err("inner")) }
     assert(nested!.err()! == "inner")
-    let success = accept(state)
-    assert(success.is_committed())
-    assert(success.committed()! == "committed")
-    assert(reject(state).committed().is_none())
-    assert(accept(state).unwrap() == "committed")
-    assert(mapped(reject(state), 1).err()! == "rejected")
-    assert(mapped(accept(state), 0)! == "committed")
     owner.close()
-    assert(mapped(accept(state), 2).err()! == "access")
-    assert(accept(state).committed().is_none())
-    let broken = isolate { let value: domain.Outcome<String, String> = domain.Outcome.Rejected("owned"); value! }
-    assert(broken.is_err())
-    let broken = isolate { failed().unwrap() }
-    assert(broken.is_err())
+    assert(isolate { accept(state) }.is_err())
     24
 }
-fn main() @suspends { assert(lifecycle() == 24) }
+fn main() @suspends { explicit_outcomes(); assert(lifecycle()==24) }
