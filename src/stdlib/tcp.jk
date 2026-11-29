@@ -787,6 +787,8 @@ extern fn __tcp_write(
     bytes: &Slice<UInt8>,
     error: &mut UInt64
 ) @suspends -> UInt64
+extern fn __tcp_set_nodelay(stream: &mut tcp.StreamOwner, enabled: Bool) @suspends -> UInt64
+extern fn __tcp_nodelay(stream: &mut tcp.StreamOwner, enabled: &mut UInt64) @suspends -> UInt64
 extern fn __tcp_stream_addr(
     stream: &mut tcp.StreamOwner,
     peer: UInt64,
@@ -899,6 +901,16 @@ impl TcpStream {
         var error: UInt64 = 0
         __tcp_write_all(&mut self.owner, bytes, &mut error)
         status(error)
+    }
+    /// Sets TCP_NODELAY on this connection. Enable before buffering or splitting for low-latency writes.
+    pub fn set_nodelay(&mut self, enabled: Bool) @suspends -> Result<Unit, IoError> {
+        status(__tcp_set_nodelay(&mut self.owner, enabled))
+    }
+    /// Reads the operating system's TCP_NODELAY setting for this connection.
+    pub fn nodelay(&mut self) @suspends -> Result<Bool, IoError> {
+        var enabled: UInt64 = 0
+        let error = __tcp_nodelay(&mut self.owner, &mut enabled)
+        if error == 0 { Ok(enabled != 0) } else { Err(IoError { code: error }) }
     }
     /// Returns the local endpoint of the socket.
     pub fn local_addr(&mut self) @suspends -> Result<Address, IoError> {

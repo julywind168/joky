@@ -1,0 +1,20 @@
+syntax = "proto3";
+enum Choice { ZERO = 0; ONE = 1; }
+message Scalars {
+  uint32 u32 = 1;
+  uint64 u64 = 2;
+  int32 i32 = 3;
+  int64 i64 = 4;
+  sint32 z32 = 5;
+  sint64 z64 = 6;
+  fixed32 f32 = 7;
+  fixed64 f64 = 8;
+  sfixed32 s32 = 9;
+  sfixed64 s64 = 10;
+  float single_value = 11;
+  double double_value = 12;
+  bytes blob = 13;
+  string text = 14;
+  bool flag = 15;
+  Choice choice = 16;
+}

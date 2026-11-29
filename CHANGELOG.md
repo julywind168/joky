@@ -5,6 +5,10 @@
 
 ## Unreleased
 
+- TCP 连接可通过 `set_nodelay` 和 `nodelay` 设置、读取 TCP_NODELAY。
+- 新增 [protoc-gen-joky](tools/protoc-gen-joky/README.md) 和 `joky/protobuf`，
+  可从同一份 proto3 标量消息生成 Joky 与 Godot 4 的二进制编解码代码。
+
 - `check` 和 `test` 的递归扫描与 `fmt` 一致，遇到带有独立 `joky.toml` 的子目录即跳过。要检查或运行子项目的测试，请直接指定子项目目录。
 
 - `--parallel` 支持普通同步 `main`。结构化子任务可跨 worker 借用 `&shutdown.Controller`，共享停机原因与唤醒通知。

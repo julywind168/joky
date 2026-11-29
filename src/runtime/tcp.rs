@@ -50,6 +50,8 @@ pub(crate) enum Operation {
     CloseWriter,
     WriteAll,
     WriteAllHalf,
+    SetNodelay,
+    Nodelay,
 }
 pub(crate) fn operation(name: &str) -> Option<Operation> {
     Some(match name {
@@ -60,6 +62,8 @@ pub(crate) fn operation(name: &str) -> Option<Operation> {
         "__tcp_write" => Operation::Write,
         "__tcp_stream_addr" => Operation::StreamAddr,
         "__tcp_listener_addr" => Operation::ListenerAddr,
+        "__tcp_set_nodelay" => Operation::SetNodelay,
+        "__tcp_nodelay" => Operation::Nodelay,
         "__tcp_shutdown" => Operation::Shutdown,
         "__tcp_close_stream" => Operation::CloseStream,
         "__tcp_close_listener" => Operation::CloseListener,
@@ -170,6 +174,11 @@ impl Operation {
                     error.clone(),
                     error.clone(),
                 ],
+                scalar.clone(),
+            ),
+            Self::SetNodelay => (vec![reference(stream.clone()), Type::Bool], scalar.clone()),
+            Self::Nodelay => (
+                vec![reference(stream.clone()), error.clone()],
                 scalar.clone(),
             ),
             Self::Shutdown => (
@@ -924,6 +933,23 @@ unsafe fn drive(
                     Err(e) => Ok(Some(Output::Scalar(error_code(&e)))),
                 }
             }
+            Operation::SetNodelay | Operation::Nodelay => {
+                let result = match &*socket {
+                    Socket::Stream(connection) => connection.source.with_io(|stream| {
+                        if op == Operation::SetNodelay {
+                            stream.set_nodelay(frame.slots[1] != 0)
+                        } else {
+                            let enabled = stream.nodelay()?;
+                            *(frame.slots[1] as usize as *mut u64) = u64::from(enabled);
+                            Ok(())
+                        }
+                    }),
+                    _ => Err(io::ErrorKind::NotConnected.into()),
+                };
+                Ok(Some(Output::Scalar(
+                    result.err().as_ref().map(error_code).unwrap_or(0),
+                )))
+            }
             Operation::Shutdown => {
                 let result = match &*socket {
                     Socket::Stream(c) => match frame.slots[1] {
@@ -1035,6 +1061,8 @@ pub(crate) unsafe extern "C" fn poll_native(frame: *mut CpsFrame, op: u32) -> i3
         19 => Operation::CloseWriter,
         20 => Operation::WriteAll,
         21 => Operation::WriteAllHalf,
+        22 => Operation::SetNodelay,
+        23 => Operation::Nodelay,
 
         _ => {
             super::error::record_error(failure("Invalid TCP operation"));

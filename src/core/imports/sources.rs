@@ -133,6 +133,13 @@ pub(super) const SOURCES: &[SourceDefinition] = &[
     },
     SourceDefinition {
         kind: SourceKind::BufferLibrary,
+        path: "joky/protobuf",
+        source: include_str!("../../stdlib/protobuf.jk"),
+        reexport_imports: false,
+        implicit: ImplicitImports::None,
+    },
+    SourceDefinition {
+        kind: SourceKind::BufferLibrary,
         path: "joky/random",
         source: include_str!("../../stdlib/random.jk"),
         reexport_imports: false,

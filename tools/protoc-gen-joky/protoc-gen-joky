@@ -1,0 +1,367 @@
+#!/usr/bin/env python3
+"""protoc plugin for Joky, with a matching Godot 4 client backend."""
+
+import re
+import sys
+from pathlib import Path, PurePosixPath
+from typing import NamedTuple
+
+from google.protobuf import descriptor_pb2
+from google.protobuf.compiler import plugin_pb2
+
+Field = descriptor_pb2.FieldDescriptorProto
+
+
+class Scalar(NamedTuple):
+    joky: str
+    godot: str
+    wire: int
+
+
+SCALARS = {
+    Field.TYPE_UINT32: Scalar("UInt32", "int", 0),
+    Field.TYPE_UINT64: Scalar("UInt64", "int", 0),
+    Field.TYPE_INT32: Scalar("Int32", "int", 0),
+    Field.TYPE_INT64: Scalar("Int64", "int", 0),
+    Field.TYPE_SINT32: Scalar("Int32", "int", 0),
+    Field.TYPE_SINT64: Scalar("Int64", "int", 0),
+    Field.TYPE_BOOL: Scalar("Bool", "bool", 0),
+    Field.TYPE_FLOAT: Scalar("Float32", "float", 5),
+    Field.TYPE_DOUBLE: Scalar("Float64", "float", 1),
+    Field.TYPE_FIXED32: Scalar("UInt32", "int", 5),
+    Field.TYPE_FIXED64: Scalar("UInt64", "int", 1),
+    Field.TYPE_SFIXED32: Scalar("Int32", "int", 5),
+    Field.TYPE_SFIXED64: Scalar("Int64", "int", 1),
+    Field.TYPE_BYTES: Scalar("Array<UInt8>", "PackedByteArray", 2),
+    Field.TYPE_STRING: Scalar("String", "String", 2),
+    Field.TYPE_ENUM: Scalar("Int32", "int", 0),
+}
+
+
+# Keep the same public spelling in both targets and reserve our escape prefix.
+RESERVED = set(
+    """
+    fn move pub extern unsafe import type struct enum impl trait dyn for in const match let var
+    mut while if else return break continue parallel scope race branch true false when isolate
+    self Self as where and or not is class class_name extends signal func static super pass
+    await yield breakpoint elif preload namespace trait assert void null INF NAN PI TAU
+    Bool Unit Rune Ptr String Float32 Float64 Int8 Int16 Int32 Int64 UInt8 UInt16 UInt32 UInt64
+    Array Slice Option Result Some None Wire RefCounted Object Node PackedByteArray Vector2 Vector3
+    bool int float encode decode get set new free emit_signal call set_meta get_meta
+    get_class is_class connect disconnect notification get_instance_id get_script set_script
+    get_property_list get_method_list get_signal_list reference unreference get_reference_count
+    init_ref to_string set_deferred call_deferred has_method has_signal _init _to_string
+""".split()
+)
+
+
+def identifier(text):
+    if text in RESERVED or text.startswith(("pb_", "decode_part_")):
+        return "pb_" + text
+    return text
+
+
+def jk_default(field):
+    return {
+        Field.TYPE_BOOL: "false",
+        Field.TYPE_BYTES: "[]",
+        Field.TYPE_STRING: '""',
+    }.get(field.type, "0")
+
+
+def jk_encode(field):
+    value = f"self.{field.name}"
+    kind = field.type
+    scalar = SCALARS[kind]
+    if scalar.wire == 2:
+        source = f"(&{value}).bytes()" if kind == Field.TYPE_STRING else f"&{value}[..]"
+        return f"!{value}.is_empty()", f"protobuf.put_bytes(&mut out, {source})"
+    if kind == Field.TYPE_BOOL:
+        return value, "protobuf.put_varint(&mut out, 1)"
+    bits = f"uint64({value})"
+    if kind in (Field.TYPE_FLOAT, Field.TYPE_DOUBLE):
+        bits = f"uint64({value}.to_bits())"
+    elif kind in (Field.TYPE_SINT32, Field.TYPE_SINT64):
+        bits = f"((uint64(int64({value})) << 1) ^ uint64(int64({value}) >> 63))"
+    # int32 (including enums) must be sign-extended to 64 bits for varint.
+    elif kind in (Field.TYPE_INT32, Field.TYPE_ENUM):
+        bits = f"uint64(int64({value}))"
+    if scalar.wire == 0:
+        return f"{value} != 0", f"protobuf.put_varint(&mut out, {bits})"
+    width = 4 if scalar.wire == 5 else 8
+    return f"{bits} != 0", f"protobuf.put_fixed(&mut out, {bits}, {width})"
+
+
+def jk_decode(field):
+    kind = field.type
+    scalar = SCALARS[kind]
+    if scalar.wire == 2:
+        raw = "protobuf.bytes(data, &mut offset)?"
+        return f"String.from_utf8({raw}).ok()?" if kind == Field.TYPE_STRING else raw
+    if scalar.wire == 0:
+        raw = "protobuf.varint(data, &mut offset)?"
+        if kind == Field.TYPE_BOOL:
+            return f"{raw} != 0"
+        if kind in (Field.TYPE_SINT32, Field.TYPE_SINT64):
+            if kind == Field.TYPE_SINT32:
+                raw = f"({raw} & 0xffffffff)"
+            return (
+                f"{{ let n = {raw}; {scalar.joky.lower()}((n >> 1) ^ (0 - (n & 1))) }}"
+            )
+    else:
+        raw = f"protobuf.fixed(data, &mut offset, {4 if scalar.wire == 5 else 8})?"
+    if kind == Field.TYPE_FLOAT:
+        return f"Float32.from_bits(uint32({raw}))"
+    if kind == Field.TYPE_DOUBLE:
+        return f"Float64.from_bits({raw})"
+    return f"{scalar.joky.lower()}({raw})"
+
+
+def jk_decode_match(fields, indent, receiver, offset):
+    lines = ["match tag {"]
+    for field in fields:
+        tag = field.number * 8 + SCALARS[field.type].wire
+        value = jk_decode(field).replace("&mut offset", offset)
+        lines.append(f"    {tag} => {{ {receiver}.{field.name} = {value} }},")
+    lines += [
+        f"    _ => {{ if !protobuf.skip(data, {offset}, tag) {{ return None }} }}",
+        "}",
+    ]
+    return [indent + line for line in lines]
+
+
+def joky_message(msg):
+    name = msg.name
+    lines = [f"pub struct {name} {{"]
+    lines += [f"    pub {f.name}: {SCALARS[f.type].joky}," for f in msg.field]
+    lines += [
+        "}",
+        f"impl {name} {{",
+        "    pub fn encode(&self) -> Array<UInt8> {",
+        "        var out = Array.new::<UInt8>()",
+    ]
+    for f in msg.field:
+        condition, write = jk_encode(f)
+        tag = f.number * 8 + SCALARS[f.type].wire
+        lines += [
+            f"        if {condition} {{",
+            f"            protobuf.put_varint(&mut out, {tag})",
+            f"            {write}",
+            "        }",
+        ]
+    lines += [
+        "        out",
+        "    }",
+        "",
+        "    pub fn decode(data: &Slice<UInt8>) -> Option<Self> {",
+        "        var offset: UInt64 = 0",
+        f"        var message = {name} {{",
+    ]
+    lines += [f"            {f.name}: {jk_default(f)}," for f in msg.field]
+    lines += [
+        "        }",
+        "        while offset < slice.len(data) {",
+        "            let tag = protobuf.key(data, &mut offset)?",
+    ]
+    # Bound the per-function borrow-analysis cost for wide records.
+    fields = sorted(msg.field, key=lambda f: f.number)
+    groups = [fields[i : i + 6] for i in range(0, len(fields), 6)]
+    if len(groups) < 2:
+        lines += jk_decode_match(fields, "            ", "message", "&mut offset")
+    else:
+        for i, group in enumerate(groups):
+            if i == len(groups) - 1:
+                lines.append("            } else {")
+            else:
+                prefix = "if" if i == 0 else "} else if"
+                lines.append(
+                    f"            {prefix} (tag >> 3) <= {group[-1].number} {{"
+                )
+            lines.append(
+                f"                message.decode_part_{i}(tag, data, &mut offset)?"
+            )
+        lines.append("            }")
+    lines += ["        }", "        Some(message)", "    }"]
+    if len(groups) > 1:
+        for i, group in enumerate(groups):
+            lines += [
+                "",
+                f"    fn decode_part_{i}(&mut self, tag: UInt64, data: &Slice<UInt8>, offset: &mut UInt64) -> Option<Unit> {{",
+            ]
+            lines += jk_decode_match(group, "        ", "self", "offset")
+            lines += ["        Some(())", "    }"]
+    lines.append("}")
+    return "\n".join(lines)
+
+
+def gd_encode(f):
+    value = f"self.{f.name}"
+    kind = f.type
+    wire = SCALARS[kind].wire
+    if wire == 2:
+        data = value + ".to_utf8_buffer()" if kind == Field.TYPE_STRING else value
+        return f"not {value}.is_empty()", f"Wire.put_bytes(out, {data})"
+    if kind == Field.TYPE_BOOL:
+        return value, "Wire.put_varint(out, 1)"
+    if wire == 0:
+        bits = value
+        if kind in (Field.TYPE_SINT32, Field.TYPE_SINT64):
+            bits = f"(({value} << 1) ^ ({value} >> 63))"
+        return f"{value} != 0", f"Wire.put_varint(out, {bits})"
+    width = 4 if wire == 5 else 8
+    bits = (
+        f"Wire.float_bits({value}, {width})"
+        if kind in (Field.TYPE_FLOAT, Field.TYPE_DOUBLE)
+        else value
+    )
+    return f"{bits} != 0", f"Wire.put_fixed(out, {bits}, {width})"
+
+
+def gd_decode(f):
+    kind = f.type
+    wire = SCALARS[kind].wire
+    if kind == Field.TYPE_BYTES:
+        return "reader.bytes()"
+    if kind == Field.TYPE_STRING:
+        return "reader.text()"
+    if kind == Field.TYPE_BOOL:
+        return "reader.varint() != 0"
+    if kind in (Field.TYPE_FLOAT, Field.TYPE_DOUBLE):
+        return f"reader.real({4 if wire == 5 else 8})"
+    raw = "reader.varint()" if wire == 0 else f"reader.fixed({4 if wire == 5 else 8})"
+    if kind in (Field.TYPE_SINT32, Field.TYPE_SINT64):
+        raw = f"reader.zigzag({32 if kind == Field.TYPE_SINT32 else 64})"
+    if kind in (
+        Field.TYPE_INT32,
+        Field.TYPE_SFIXED32,
+        Field.TYPE_ENUM,
+        Field.TYPE_SINT32,
+    ):
+        return f"(({raw} & 0xffffffff) ^ 0x80000000) - 0x80000000"
+    if kind == Field.TYPE_UINT32:
+        return f"{raw} & 0xffffffff"
+    return raw
+
+
+def godot_message(msg):
+    name = msg.name
+    lines = [f"class {name}:"]
+    lines += [f"\tvar {f.name}: {SCALARS[f.type].godot}" for f in msg.field]
+    lines += [
+        "",
+        "\tfunc encode() -> PackedByteArray:",
+        "\t\tvar out := PackedByteArray()",
+    ]
+    for f in msg.field:
+        condition, write = gd_encode(f)
+        tag = f.number * 8 + SCALARS[f.type].wire
+        lines += [
+            f"\t\tif {condition}:",
+            f"\t\t\tWire.put_varint(out, {tag})",
+            f"\t\t\t{write}",
+        ]
+    lines += [
+        "\t\treturn out",
+        "",
+        f"\tstatic func decode(data: PackedByteArray) -> {name}:",
+        "\t\tvar reader := Wire.new(data)",
+        f"\t\tvar message := {name}.new()",
+        "\t\twhile reader.valid and reader.offset < data.size():",
+        "\t\t\tvar tag := reader.key()",
+        "\t\t\tmatch tag:",
+    ]
+    for f in msg.field:
+        tag = f.number * 8 + SCALARS[f.type].wire
+        lines += [f"\t\t\t\t{tag}:", f"\t\t\t\t\tmessage.{f.name} = {gd_decode(f)}"]
+    lines += [
+        "\t\t\t\t_:",
+        "\t\t\t\t\treader.skip(tag)",
+        "\t\treturn message if reader.valid else null",
+    ]
+    return "\n".join(lines)
+
+
+def validate(file):
+    if file.syntax != "proto3" or file.service or file.extension:
+        raise ValueError(f"{file.name}: expected a proto3 message/enum schema")
+    for msg in file.message_type:
+        if msg.nested_type or msg.enum_type or msg.oneof_decl:
+            raise ValueError(
+                f"{msg.name}: nested types, maps, oneof and explicit presence are unsupported"
+            )
+        for f in msg.field:
+            if (
+                f.type not in SCALARS
+                or f.label == Field.LABEL_REPEATED
+                or f.proto3_optional
+            ):
+                raise ValueError(
+                    f"{msg.name}.{f.name}: expected an implicit-presence singular scalar or enum"
+                )
+
+
+def generate(request, response):
+    if request.parameter not in ("", "godot"):
+        raise ValueError("expected empty --joky_opt or --joky_opt=godot")
+    godot = request.parameter == "godot"
+    schemas = {f.name: f for f in request.proto_file}
+    runtime_dirs = set()
+    for name in request.file_to_generate:
+        schema = schemas[name]
+        validate(schema)
+        path = PurePosixPath(name)
+        if any(
+            not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", part)
+            for part in path.with_suffix("").parts
+        ):
+            raise ValueError(
+                f"{name}: use identifier path segments for generated source modules"
+            )
+        if godot and path.stem == "protobuf_wire":
+            raise ValueError(
+                f"{name}: protobuf_wire.gd is reserved for the Godot wire runtime"
+            )
+        comment = "#" if godot else "//"
+        parts = [f"{comment} Generated from {name} by protoc-gen-joky. DO NOT EDIT."]
+        if godot:
+            parts.append(
+                'extends RefCounted\n\nconst Wire = preload("protobuf_wire.gd")'
+            )
+            runtime_dirs.add(path.parent)
+        else:
+            parts.append("import joky/protobuf\nimport joky/slice.{type Slice}")
+        for enum in schema.enum_type:
+            for v in enum.value:
+                parts.append(
+                    f"const {identifier(v.name)} := {v.number}"
+                    if godot
+                    else f"pub const {identifier(v.name)}: Int32 = {v.number}"
+                )
+        for msg in schema.message_type:
+            msg.name = identifier(msg.name)
+            for field in msg.field:
+                field.name = identifier(field.name)
+            parts.append(godot_message(msg) if godot else joky_message(msg))
+        response.file.add(
+            name=str(path.with_suffix(".gd" if godot else ".jk")),
+            content="\n\n".join(parts) + "\n",
+        )
+    if runtime_dirs:
+        runtime = Path(__file__).with_name("protobuf_wire.gd").read_text()
+        for directory in sorted(runtime_dirs):
+            response.file.add(name=str(directory / "protobuf_wire.gd"), content=runtime)
+
+
+def main():
+    request = plugin_pb2.CodeGeneratorRequest.FromString(sys.stdin.buffer.read())
+    response = plugin_pb2.CodeGeneratorResponse()
+    try:
+        generate(request, response)
+    except ValueError as error:
+        response.ClearField("file")
+        response.error = str(error)
+    sys.stdout.buffer.write(response.SerializeToString())
+
+
+if __name__ == "__main__":
+    main()

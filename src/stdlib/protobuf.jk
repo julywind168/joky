@@ -1,0 +1,143 @@
+//! Binary wire primitives for generated proto3 messages.
+//!
+//! ```joky
+//! import joky/protobuf
+//!
+//! fn main() {
+//!     var data = Array.new::<UInt8>()
+//!     protobuf.put_varint(&mut data, 300)
+//!     var offset: UInt64 = 0
+//!     assert_eq(protobuf.varint(&data[..], &mut offset)!, uint64(300))
+//! }
+//! ```
+
+import joky/array.{type Array}
+import joky/slice.{type Slice}
+import joky/iter.{range}
+import joky/check.{assert}
+import joky/option.{type Option, Some, None}
+
+/// Appends an unsigned base-128 integer.
+pub fn put_varint(out: &mut Array<UInt8>, var value: UInt64) {
+    while value >= 128 {
+        out.push(uint8(value) | 128)
+        value = value >> 7
+    }
+    out.push(uint8(value))
+}
+
+/// Reads one unsigned base-128 integer, rejecting truncation and overflow.
+pub fn varint(data: &Slice<UInt8>, offset: &mut UInt64) -> Option<UInt64> {
+    var value: UInt64 = 0
+    var shift: UInt64 = 0
+    while *offset < slice.len(data) && shift <= 63 {
+        let byte = data[*offset]
+        *offset += 1
+        if shift == 63 && byte > 1 {
+            return None
+        }
+        value = value | (uint64(byte & 127) << shift)
+        if byte < 128 {
+            return Some(value)
+        }
+        shift += 7
+    }
+    None
+}
+
+/// Reads a field key with a nonzero 29-bit field number and a valid wire type.
+pub fn key(data: &Slice<UInt8>, offset: &mut UInt64) -> Option<UInt64> {
+    let tag = varint(data, offset)?
+    if tag < 8 || tag > 0xffffffff || (tag & 7) > 5 {
+        None
+    } else {
+        Some(tag)
+    }
+}
+
+/// Appends the low four or eight bytes in little-endian order.
+pub fn put_fixed(out: &mut Array<UInt8>, var value: UInt64, width: UInt64) {
+    assert(width == 4 || width == 8, "invalid fixed width")
+    for _ in 0 .. width {
+        out.push(uint8(value))
+        value = value >> 8
+    }
+}
+
+/// Reads a four- or eight-byte little-endian integer.
+pub fn fixed(data: &Slice<UInt8>, offset: &mut UInt64, width: UInt64) -> Option<UInt64> {
+    if (width != 4 && width != 8) || *offset > slice.len(data) || width > slice.len(data) -
+        *offset {
+        return None
+    }
+    var value: UInt64 = 0
+    for i in 0 .. width {
+        value = value | (uint64(data[*offset + i]) << (i * 8))
+    }
+    *offset += width
+    Some(value)
+}
+
+/// Appends length-delimited bytes, including their length prefix.
+pub fn put_bytes(out: &mut Array<UInt8>, data: &Slice<UInt8>) {
+    put_varint(out, slice.len(data))
+    out.extend(data)
+}
+
+fn take(data: &Slice<UInt8>, offset: &mut UInt64, count: UInt64) -> Bool {
+    if *offset > slice.len(data) || count > slice.len(data) - *offset {
+        return false
+    }
+    *offset += count
+    true
+}
+
+/// Reads an independently owned length-delimited field.
+pub fn bytes(data: &Slice<UInt8>, offset: &mut UInt64) -> Option<Array<UInt8>> {
+    let size = varint(data, offset)?
+    let start = *offset
+    if !take(data, offset, size) {
+        return None
+    }
+    var out = Array.with_capacity::<UInt8>(size)
+    out.extend(&data[start .. *offset])
+    Some(out)
+}
+
+fn skip_field(data: &Slice<UInt8>, offset: &mut UInt64, tag: UInt64, depth: UInt32) -> Bool {
+    match tag & 7 {
+        0 => varint(data, offset).is_some(),
+        1 => take(data, offset, 8),
+        2 => match varint(data, offset) {
+            Some(size) => take(data, offset, size),
+            None => false
+        },
+        3 => {
+            if depth >= 64 {
+                return false
+            }
+            while *offset < slice.len(data) {
+                let next = match key(data, offset) {
+                    Some(v) => v,
+                    None => {
+                        return false
+                    }
+                }
+                if (next & 7) == 4 {
+                    return (next >> 3) == (tag >> 3)
+                }
+                if !skip_field(data, offset, next, depth + 1) {
+                    return false
+                }
+            }
+            false
+        },
+        5 => take(data, offset, 4),
+        _ => false
+    }
+}
+
+/// Skips an unknown field, including matched groups up to 64 levels deep.
+pub fn skip(data: &Slice<UInt8>, offset: &mut UInt64, tag: UInt64) -> Bool {
+    skip_field(data, offset, tag, 0)
+}

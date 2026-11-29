@@ -95,6 +95,7 @@ VS Code 用户可安装 [Joky 扩展](editors/vscode/README.md)：下载 VSIX �
 | 查语法与标准库 | [语言参考](docs/language.md)；`joky doc --open` 生成并打开离线标准库文档 |
 | 嵌入 Rust / C | [架构与 ABI](docs/architecture.md)、[Rust 示例](examples/embedding.rs)、[C VM 示例](examples/vm_runtime.c) |
 | 尝试有状态服务 | [聊天室](examples/chat/README.md)、[HTTP 服务](examples/http_server.jk) |
+| 生成 Protobuf 编解码器 | [protoc-gen-joky](tools/protoc-gen-joky/README.md) 从同一份协议生成 Joky 和 Godot 4 代码 |
 | 参与开发 | [贡献规范](CONTRIBUTING.md)与[文档索引](docs/README.md) |
 | 报告错误或准备升级 | [反馈与最小复现](SUPPORT.md)、[兼容政策](docs/compatibility.md)和[更新记录](CHANGELOG.md) |
 

@@ -2,13 +2,21 @@ import joky/tcp
 import joky/dns.{type ErrorKind}
 import joky/check
 
+fn nodelay(stream: &mut tcp.TcpStream) @suspends {
+    stream.set_nodelay(true)!
+    check.assert(stream.nodelay()!, "TCP_NODELAY enabled")
+    stream.set_nodelay(false)!
+    check.assert(!stream.nodelay()!, "TCP_NODELAY disabled")
+}
 fn receive(listener: &mut tcp.TcpListener) @suspends {
     var stream = listener.accept()!
+    nodelay(&mut stream)
     let bytes = stream.read(1)!
     check.assert(bytes.len() == 1 && bytes[0] == 42, "host endpoint transfers bytes")
 }
 fn send(port: UInt16) @suspends {
     var stream = tcp.connect("localhost", port)!
+    nodelay(&mut stream)
     stream.write_all([42])!
 }
 fn endpoint(host: String) @suspends {

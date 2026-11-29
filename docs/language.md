@@ -8035,7 +8035,20 @@ JOKY_TLS_CERT=tests/fixtures/tls/server.pem JOKY_TLS_KEY=tests/fixtures/tls/test
 curl --cacert tests/fixtures/tls/ca.pem "https://localhost:$PORT/health"
 ```
 
+## Protobuf 代码生成与 joky/protobuf
+
+`protoc-gen-joky` 从 proto3 描述符生成公开记录、字段以及 `encode` / `decode` 方法。
+默认生成 Joky，传入 `--joky_opt=godot` 可生成使用相同线格式的 Godot 4 客户端。
+生成的 Joky 代码通过 `joky/protobuf` 处理 varint、定宽小端数和长度分隔字段。
+`Message.decode(&bytes[..])` 返回 `Option<Message>`，缺失字段取默认值，截断或非法编码返回 None。
+生成器的安装、字段支持范围与互操作测试见 [Protobuf 工具](../tools/protoc-gen-joky/README.md)。
+
 ## 内置 TCP 模块 joky/tcp
+
+连接成功或接受连接后，可调用 `stream.set_nodelay(true)` 关闭该连接的 Nagle 算法，
+`set_nodelay(false)` 可重新启用。两者返回 `Result<Unit, IoError>`。
+`stream.nodelay()` 返回操作系统读取的 `Result<Bool, IoError>`。这两个方法均为 `@suspends`，
+应在将 `TcpStream` 移入缓冲、TLS 或拆分读写端之前调用。默认使用操作系统的设置。
 
 显式导入 `joky/tcp.{type Address, type TcpListener, type TcpStream, type IoError, type ErrorKind, type Shutdown}`。
 CLI、独立 AOT 程序和 Godot 脚本使用同一模块，不需要逐脚本注册 socket 宿主。
