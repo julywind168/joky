@@ -765,6 +765,8 @@ pub(crate) unsafe fn poll(
                 | Operation::CurrentValues
                 | Operation::When
                 | Operation::WhenPaths
+                | Operation::PeriodicStatus
+                | Operation::Handle
                 | Operation::AdmissionCreate
                 | Operation::AdmissionHandle
                 | Operation::AdmissionClose

@@ -398,7 +398,7 @@ pub(in super::super) fn submit(
             handles: selection.handles,
             paths: Some(Box::new(paths)),
             anonymous_module,
-            module,
+            module: Some(module),
             method,
             info,
             words,

@@ -61,6 +61,9 @@ struct Context {
     waiters: Vec<TaskWaker>,
 }
 thread_local! { static CONTEXT: RefCell<Option<Context>> = const { RefCell::new(None) }; }
+pub(super) fn active() -> bool {
+    CONTEXT.with(|slot| slot.borrow().is_some())
+}
 pub(crate) struct Scope;
 impl Scope {
     pub(crate) fn enter(spawner: pool::DomainSpawner, wake: TaskWaker) -> Self {
@@ -159,6 +162,10 @@ impl pool::Job for Job {
             entered,
             completed,
         } = &mut *grant;
+        #[cfg(test)]
+        if compute.info.every.is_some() {
+            tests::enter_periodic()?;
+        }
         let session =
             outbox::Session::enter_worker(self.identity, compute.budget.clone(), self.limits);
         *completed = Some(compute.invoke(entered).and_then(|output| {
@@ -177,7 +184,7 @@ impl pool::Job for Job {
 }
 fn accesses(domains: &Domains, request: &Request) -> Result<Option<Access>, access::Rejection> {
     match &request.work {
-        Work::Pair(pair) if pair.method.starts_with("$when/") => {
+        Work::Pair(pair) if pair.runs_on_worker() => {
             if let Some(paths) = &pair.paths {
                 return paths.accesses(domains);
             }
@@ -418,12 +425,14 @@ fn drive_registry(registry: &Rc<RefCell<Domains>>) {
                 .values()
                 .any(|f| conflicts(&f.access, &access))
         {
+            #[cfg(test)]
+            tests::observe_waiting_writer(&domains, &request, &access);
             older.push(access);
             domains.requests.insert(id, request);
             continue;
         }
         domains.parallel.pending.remove(&id);
-        if !matches!(&request.work, Work::Pair(pair) if pair.method.starts_with("$when/")) {
+        if !matches!(&request.work, Work::Pair(pair) if pair.runs_on_worker()) {
             // Do not pass later work across an admitted legacy operation.
             domains.requests.insert(id, request);
             local.push(id);
@@ -638,6 +647,16 @@ fn finish(
     worker: Result<(), Error>,
 ) -> (DomainOutcome, Vec<TaskId>, Vec<TaskGroup>) {
     let mut grant = flight.grant.lock().unwrap();
+    // An owner can be dropped while a tick holds the root. Retire its private
+    // graph with the grant instead of publishing to a closing or removed domain.
+    if grant.compute.info.every.is_some()
+        && flight
+            .writes
+            .iter()
+            .any(|handle| domains.get(*handle).is_err())
+    {
+        return (DomainOutcome::Closed, Vec::new(), Vec::new());
+    }
     let completed = grant.completed.take();
     restore_roots(domains, &mut grant.compute);
     let result = (|| {
@@ -753,7 +772,7 @@ unsafe extern "C" fn stop_gate(frame: *mut CpsFrame, _: u32) {
 /// A publication/migration or legacy storage operation drains granted attempts,
 /// without waiting for ordinary VM flows. Cancellation drops its gate as well.
 pub(crate) unsafe fn gate(frame: &mut CpsFrame) -> bool {
-    if !CONTEXT.with(|slot| slot.borrow().is_some()) {
+    if !active() {
         return true;
     }
     if frame.host_context.is_null() {

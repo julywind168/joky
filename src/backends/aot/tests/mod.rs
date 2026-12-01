@@ -75,6 +75,8 @@ mod sets;
 
 #[cfg(unix)]
 mod task_parallel_storage;
+#[cfg(unix)]
+pub(crate) use task_parallel_storage::linked_task_entries;
 
 mod suspending_dyn;
 

@@ -9,7 +9,8 @@ pub(super) struct Pair {
     pub(super) handles: Vec<DomainHandle>,
     pub(super) paths: Option<Box<paths::Paths>>,
     pub(super) anonymous_module: Option<usize>,
-    pub(super) module: LoadedModule,
+    // Periodic turns resolve against the live domain at grant time.
+    module: Option<LoadedModule>,
     pub(super) method: String,
     pub(super) info: FunctionInfo,
     pub(super) words: Vec<u64>,
@@ -42,8 +43,11 @@ impl VmEngine {
     }
 }
 impl Pair {
-    pub(super) fn module_key(&self) -> usize {
-        code::module_key(&self.module)
+    pub(super) fn module_key(&self) -> Option<usize> {
+        self.module.as_ref().map(code::module_key)
+    }
+    pub(super) fn runs_on_worker(&self) -> bool {
+        self.method.starts_with("$when/") || self.info.every.is_some()
     }
     pub(super) fn readonly(&self) -> bool {
         self.info.signature.params[..self.handles.len()]
@@ -151,6 +155,28 @@ pub(super) fn submit_values(
     )
 }
 
+pub(super) fn submit_periodic(
+    registry: &Rc<RefCell<Domains>>,
+    handle: DomainHandle,
+    method: &str,
+    info: FunctionInfo,
+    limits: InterpreterLimits,
+) -> Result<DomainRequest, Error> {
+    // The compiler gives the hidden periodic adapter exactly one Unit input.
+    submit_words(
+        registry,
+        &[handle],
+        method,
+        CallContract {
+            info,
+            anonymous_module: None,
+        },
+        vec![0],
+        limits,
+        None,
+    )
+}
+
 struct CallContract {
     info: FunctionInfo,
     anonymous_module: Option<usize>,
@@ -230,7 +256,7 @@ fn submit_words(
             paths: None,
             anonymous_module,
             handles: handles.to_vec(),
-            module,
+            module: info.every.is_none().then_some(module),
             method: method.to_owned(),
             info,
             words,

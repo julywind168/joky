@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- Parallel 主程序支持创建带 `#every` 的状态域及查询周期任务状态。不同域的 tick 可同时执行，同域写入互斥，错过的节拍继续跳过。
+
 - `Map.get_mut_ref(&key)` 和 `Array.get_mut_ref(index)` 返回 `Option<&mut T>`，可在命中时原地修改元素，在缺失分支立即插入或追加。
 
 - `Float32` 和 `Float64` 新增弧度制方法 `sin()`、`cos()`、`y.atan2(x)` 及关联常量 `PI`、`TAU`，解释器、JIT 和 AOT 均支持。

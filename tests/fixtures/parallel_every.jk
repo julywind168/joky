@@ -1,0 +1,46 @@
+import joky/check
+import joky/domain
+import joky/task
+
+#state
+struct Counter { value: Int32 }
+
+impl Counter {
+    #every(10ms)
+    fn tick(&mut self) {
+        self.value += 1
+    }
+}
+
+fn counter(value: Int32) -> Counter {
+    Counter { value }
+}
+
+fn main() @suspends {
+    let first = domain.create(counter, 10)
+    let second = domain.create(counter, 20)
+    let a = first.handle()
+    let b = second.read_handle()
+    task.sleep(20ms)
+    when (mut a) {
+        a.value -= 1
+    }
+    for _ in 0 .. 500 {
+        if when (a, b) {
+            a.value >= 10 && b.value > 20
+        } {
+            first.close()
+            check.assert(
+                match domain.periodic_status(a.read_only(), "tick") {
+                    Closed => true,
+                    _ => false
+                },
+                "closed timer"
+            )
+            second.close()
+            return
+        }
+        task.sleep(10ms)
+    }
+    check.assert(false, "both instances must tick")
+}

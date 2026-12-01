@@ -66,9 +66,6 @@ pub(crate) unsafe fn poll(
         let (module, key) = source::module(&registry, frame.slots[0])?;
         let name = crate::runtime::owned_text::borrow(frame.slots[1] as *const Buffer)?;
         let info = module.instance_info(name)?;
-        if timers::automatic::has_declarations(&module, &info.signature.ret) {
-            return Err(invalid("Periodic domain creation requires Local execution"));
-        }
         let budget = registry.borrow().creation_budget()?;
         let words = source::constructor_words(&info, op, frame.slots[2])?;
         let ty = info.signature.ret.clone();

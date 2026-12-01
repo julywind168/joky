@@ -56,6 +56,7 @@ impl Operation {
             Create
                 | CreateValues
                 | When
+                | PeriodicStatus
                 | Handle
                 | Close
                 | DirectoryCreate
@@ -141,7 +142,7 @@ impl Operation {
                     match ty {
                         Type::Reference(r) => kind(&r.target),
                         Type::Resource(_) => Resource,
-                        Type::Buffer(_) => Bytes(1, false),
+                        Type::Buffer(_) | Type::String => Bytes(1, false),
                         _ => Word,
                     }
                 }

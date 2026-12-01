@@ -761,3 +761,10 @@ fn parallel_stdout_does_not_qualify_local_show_implementations() {
     .unwrap();
     assert!(vm.prepare_parallel_task("root", vec![], vec![]).is_err());
 }
+
+#[cfg(unix)]
+impl PreparedParallelTask {
+    pub(in crate::vm) fn test_storage(&self) -> &Storage {
+        &self.root
+    }
+}

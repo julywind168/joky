@@ -201,7 +201,7 @@ impl Worker {
         if now < self.due {
             return Ok(Some(Wake::Deadline(self.due)));
         }
-        {
+        let info = {
             let domains = registry.borrow();
             let domain = domains
                 .get(self.target)
@@ -213,8 +213,12 @@ impl Worker {
             if !matches_contract(&info, &self.signature, &domain.ty) {
                 return Err(Status::InvalidAccess);
             }
-        }
+            info
+        };
         let request = match &self.input {
+            _ if info.every.is_some() && parallel::active() => {
+                pairs::submit_periodic(&registry, self.target, &self.name, info, self.limits)
+            }
             Payload::Scalar(input) => submit(
                 &registry,
                 self.target,

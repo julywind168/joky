@@ -596,17 +596,7 @@ impl FunctionPlan {
             let module = self.slot(crate::runtime::domain::module_type())?;
             self.emit(Op::DomainModule {
                 slot: module.clone(),
-                parallel: matches!(kind, DomainCreate)
-                    && !functions.values().any(|f| {
-                        f.every.is_some()
-                            && f.signature
-                                .params
-                                .first()
-                                .and_then(Type::reference_type)
-                                .is_some_and(|r| {
-                                    r.target.nominal() == target.signature.ret.nominal()
-                                })
-                    }),
+                parallel: matches!(kind, DomainCreate),
             });
             captures.push(Some(module));
         }

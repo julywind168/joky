@@ -26,7 +26,7 @@ impl Domains {
         }
         for request in self.requests.values() {
             let retained = match &request.work {
-                Work::Pair(pair) => pair.module_key() == key,
+                Work::Pair(pair) => pair.module_key() == Some(key),
                 Work::Commit(Some(candidate)) => candidate.holds_module(key),
                 Work::CommitPair(Some(bundle)) => bundle.holds_module(key),
                 Work::CommitSet(Some(set)) => set.holds_module(key),

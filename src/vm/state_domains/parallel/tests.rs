@@ -14,33 +14,43 @@ static PROBE: Mutex<Option<Arc<Probe>>> = Mutex::new(None);
 #[derive(Default)]
 struct Observation {
     threads: Vec<std::thread::ThreadId>,
+    waiting_writer: bool,
     release: bool,
 }
 #[derive(Default)]
 struct Probe {
     state: Mutex<Observation>,
     wake: Condvar,
+    periodic_root: Option<crate::runtime::parallel::WeakStorage>,
 }
 impl Probe {
     fn install() -> Arc<Self> {
-        let probe = Arc::new(Self::default());
+        Self::start(None)
+    }
+    fn start(root: Option<&Storage>) -> Arc<Self> {
+        let probe = Arc::new(Self {
+            periodic_root: root.map(Storage::downgrade),
+            ..Self::default()
+        });
         *PROBE.lock().unwrap() = Some(probe.clone());
         probe
     }
     fn wait(&self, count: usize) {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let mut state = self.state.lock().unwrap();
-        while state.threads.len() < count {
-            let (next, _) = self
-                .wake
-                .wait_timeout(state, Duration::from_millis(10))
-                .unwrap();
-            state = next;
-            assert!(
-                Instant::now() < deadline,
-                "worker computations did not overlap"
-            );
-        }
+        self.wait_for(
+            |s| s.threads.len() >= count,
+            "worker computations did not overlap",
+        );
+    }
+    fn wait_for(&self, ready: impl Fn(&Observation) -> bool, message: &str) {
+        let (state, _) = self
+            .wake
+            .wait_timeout_while(self.state.lock().unwrap(), Duration::from_secs(10), |s| {
+                !ready(s)
+            })
+            .unwrap();
+        let observed = ready(&state);
+        drop(state);
+        assert!(observed, "{message}");
     }
     fn release(&self) {
         self.state.lock().unwrap().release = true;
@@ -62,6 +72,43 @@ pub(super) fn completed_computation(method: &str) -> Result<(), Error> {
     let Some(probe) = probe else {
         return Ok(());
     };
+    if probe.periodic_root.is_some() {
+        return Ok(());
+    }
+    rendezvous(&probe)
+}
+fn periodic_probe() -> Option<Arc<Probe>> {
+    let probe = PROBE.lock().unwrap().clone()?;
+    let storage = crate::runtime::parallel::current()?;
+    probe
+        .periodic_root
+        .as_ref()?
+        .same_root(&storage)
+        .then_some(probe)
+}
+pub(super) fn enter_periodic() -> Result<(), Error> {
+    if let Some(probe) = periodic_probe() {
+        rendezvous(&probe)?;
+    }
+    Ok(())
+}
+pub(super) fn observe_waiting_writer(domains: &Domains, request: &Request, access: &Access) {
+    let Some(probe) = periodic_probe() else {
+        return;
+    };
+    if !matches!(&request.work, Work::Pair(pair) if pair.method.starts_with("$when/")) {
+        return;
+    }
+    let waits_on_tick = domains.parallel.flights.iter().any(|(id, flight)| {
+        matches!(domains.requests.get(id).map(|r| &r.work), Some(Work::Pair(pair)) if pair.info.every.is_some())
+            && flight.writes.iter().any(|h| access.contains(&(h.sequence, false, true)))
+    });
+    if waits_on_tick {
+        probe.state.lock().unwrap().waiting_writer = true;
+        probe.wake.notify_all();
+    }
+}
+fn rendezvous(probe: &Probe) -> Result<(), Error> {
     let mut state = probe.state.lock().unwrap();
     state.threads.push(std::thread::current().id());
     probe.wake.notify_all();
@@ -808,3 +855,5 @@ fn parallel_domains_allocation_boundaries_preserve_live_roots() {
 fn exhaustive_parallel_domains_allocation_budgets() {
     allocation_budgets(true);
 }
+
+mod every;

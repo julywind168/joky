@@ -5687,7 +5687,8 @@ Timer 登记/取消即时生效，不参与候选事务。tick 是普通短域�
 无需创建 Timer 或手动调用 schedule。普通结构体值、快照、候选及迁移中间状态不启动任务。
 模块加载本身不启动任务。首次在一个周期后到期，沿用上文的节拍跳过、同域串行执行和写失败隔离规则。
 Owner 销毁、显式关闭或域隔离会取消相应任务；自动调度仍需宿主驱动执行器，没有独立后台线程。
-实际写法及可执行示例见[周期声明测试](../tests/fixtures/domain_every.jk)。
+Parallel 模式下，到期 tick 与 `when (mut handle)` 申请同一个域的独占写权限。不同域的 tick 可以在不同 worker 同时执行，同域的 tick 和其他写入按授权顺序执行。每个登记最多有一个待执行或执行中的 tick，遇到延迟时跳到原节拍上晚于当前时间的下一次到期。域关闭会撤销排队的 tick，已授权的 tick 也无法在关闭后发布修改。
+实际写法见[周期声明测试](../tests/fixtures/domain_every.jk)和[双域并行示例](../tests/fixtures/parallel_every.jk)。
 
 兼容代码发布会同时更新周期声明：只改方法体时保留原节拍，排队 tick 兼容晚绑定到新版实现；
 新增方法自动启动；删除属性或方法会取消其登记及排队 tick；改名视作删除旧方法并新增方法。
@@ -6410,7 +6411,7 @@ R7c 的控制代理绑定同一任务树。`Vm.share()` 返回独立拥有句柄
 Parallel 主程序可以直接 `domain.create`、取得读写句柄，并在 `when` 中列出 1–64 个静态域绑定。
 Owner 归创建任务所有，子任务可携带弱句柄。控制线程对整个访问集一次授权，worker 在私有候选上执行写入，
 控制线程一起发布各域的修改。业务拒绝或提交前取消会丢弃全部候选。重复只读绑定有效，可写别名返回
-InvalidAccess；任一参与域已关闭时返回 Closed。直接动态目录路径和带 `#every` 的域创建仍要求 Local。
+InvalidAccess；任一参与域已关闭时返回 Closed。带 `#every` 的域支持直接创建及 `domain.periodic_status` 查询。直接动态目录路径仍要求 Local。
 见[库存竞争](../tests/fixtures/parallel_single_domain.jk)和[跨账户转账](../tests/fixtures/parallel_multi_domain.jk)。
 
 R8 将业务脚本中的 `when`（含生成的状态方法与创建回退）交给同一 worker 池：完整访问集一起授权，

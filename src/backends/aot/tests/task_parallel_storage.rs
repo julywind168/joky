@@ -6,7 +6,7 @@ use crate::{
 };
 use std::{collections::HashMap, process::Command, sync::Arc};
 
-fn linked_task_entries(
+pub(crate) fn linked_task_entries(
     source: &str,
     names: &[&str],
     label: &str,
