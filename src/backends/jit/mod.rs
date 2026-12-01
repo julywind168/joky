@@ -259,6 +259,7 @@ pub(crate) fn compile(
             crate::runtime::shutdown::poll_native as *const u8,
         )])
         .chain(crate::runtime::float_env::symbols())
+        .chain(crate::runtime::trig::symbols())
         .chain([(
             "__joky_domain_poll_v4",
             crate::runtime::domain::poll_native as *const u8,

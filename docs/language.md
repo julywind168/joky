@@ -1986,6 +1986,11 @@ Float64 到 Float32 的有限溢出饱和为同号无穷；实参只求值一次
 - 数学原语：`sqrt()`、`floor()`、`ceil()`、`trunc()` 与 ties-to-even 的 `round()`。
   三后端共享同一 IEEE 内核，位结果与 Rust 的 f32 / f64 一致：`sqrt(-1.0)` 为 NaN、
   `sqrt(-0.0)` 保持负零、`(-2.5).round()` 为 `-2.0`、次正规数全程保精度。
+- `angle.sin()` 和 `angle.cos()` 按弧度求正弦和余弦，结果与 `angle` 同精度。
+  `Float32.PI`、`Float32.TAU` 以及 `Float64` 的同名常量分别是 π 与 2π 按该类型精度舍入的值。
+- `y.atan2(x)` 返回向量 `(x, y)` 相对正 x 轴的有向角，范围为 `[-PI, PI]`。
+  两个参数和返回值使用同一浮点类型。在负 x 轴上，`y` 为 `+0.0` 时返回 `PI`，为 `-0.0` 时返回 `-PI`。
+  三个后端共用 `libm` 实现。三角函数遇到 NaN 参数时返回 NaN，`sin` 和 `cos` 对无穷也返回 NaN。
 - 位重解释：`to_bits()`（Float64 → UInt64、Float32 → UInt32）与关联函数
   `Float64.from_bits(bits)` / `Float32.from_bits(bits)`。这是受检的宽度匹配接口，
   不与数值转换混用；往返保留每个位，包括 NaN payload 与负零。

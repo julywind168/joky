@@ -13,6 +13,7 @@ default-members = ["."]
 resolver = "2"
 
 [workspace.dependencies]
+libm = "0.2.16"
 sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring-webpki"] }
 tokio = { version = "1", features = ["rt", "sync", "time", "net"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
@@ -40,6 +41,7 @@ libloading = "0.8"
 joky-image-derive = { path = "tools/image-derive" }
 
 [dependencies]
+libm.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
 futures-util.workspace = true

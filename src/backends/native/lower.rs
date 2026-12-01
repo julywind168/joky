@@ -207,10 +207,25 @@ fn lower_conversion(builder: &mut FunctionBuilder, dst: &Slot, src: &Slot, value
     }
 }
 
-fn lower_float(builder: &mut FunctionBuilder, kind: FloatKind, value: Value) -> Value {
+fn lower_float(
+    builder: &mut FunctionBuilder,
+    refs: &HashMap<String, FuncRef>,
+    kind: FloatKind,
+    value: Value,
+) -> Value {
     match kind {
         FloatKind::FromText | FloatKind::FromText32 => {
             unreachable!("text conversion requires a runtime helper")
+        }
+        FloatKind::Sin | FloatKind::Cos => {
+            let symbol = match (kind, builder.func.dfg.value_type(value)) {
+                (FloatKind::Sin, types::F32) => "__joky_sin_f32",
+                (FloatKind::Sin, types::F64) => "__joky_sin_f64",
+                (FloatKind::Cos, types::F32) => "__joky_cos_f32",
+                (FloatKind::Cos, types::F64) => "__joky_cos_f64",
+                _ => unreachable!("validated float type"),
+            };
+            helper(builder, refs, symbol, &[value])
         }
         FloatKind::Sqrt => builder.ins().sqrt(value),
         FloatKind::Floor => builder.ins().floor(value),
@@ -751,6 +766,20 @@ pub fn declare_helpers<M: Module>(module: &mut M) -> Result<HashMap<String, Func
             vec![types::I64],
         ),
         ("__joky_string_view_v2", vec![ptr, ptr], vec![]),
+        ("__joky_sin_f32", vec![types::F32], vec![types::F32]),
+        ("__joky_cos_f32", vec![types::F32], vec![types::F32]),
+        (
+            "__joky_atan2_f32",
+            vec![types::F32, types::F32],
+            vec![types::F32],
+        ),
+        ("__joky_sin_f64", vec![types::F64], vec![types::F64]),
+        ("__joky_cos_f64", vec![types::F64], vec![types::F64]),
+        (
+            "__joky_atan2_f64",
+            vec![types::F64, types::F64],
+            vec![types::F64],
+        ),
         ("__joky_float32_from_text_v1", vec![ptr], vec![types::I32]),
         ("__joky_float_from_text_v1", vec![ptr], vec![types::I64]),
         (
@@ -3076,6 +3105,17 @@ fn lower_ops(
                 let value = lower_conversion(builder, dst, src, value);
                 slots.write(builder, dst, value);
             }
+            Op::FloatAtan2 { dst, y, x } => {
+                let symbol = if y.ty == Type::Float32 {
+                    "__joky_atan2_f32"
+                } else {
+                    "__joky_atan2_f64"
+                };
+                let y = slots.read(builder, y);
+                let x = slots.read(builder, x);
+                let result = helper(builder, refs, symbol, &[y, x]);
+                slots.write(builder, dst, result);
+            }
             Op::Float { dst, src, kind } => {
                 let value = slots.read(builder, src);
                 let value = if matches!(kind, FloatKind::FromText | FloatKind::FromText32) {
@@ -3088,7 +3128,7 @@ fn lower_ops(
                     check_call(builder, refs, mode.frame(), mode.cleanup());
                     builder.ins().bitcast(target, MemFlagsData::new(), bits)
                 } else {
-                    lower_float(builder, *kind, value)
+                    lower_float(builder, refs, *kind, value)
                 };
                 slots.write(builder, dst, value);
             }

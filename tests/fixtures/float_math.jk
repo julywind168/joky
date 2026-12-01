@@ -211,7 +211,59 @@ fn parsing() -> Int32 {
     0
 }
 
+fn trig32() {
+    assert_eq(Float32.PI.to_bits(), uint32(0x40490fdb))
+    assert_eq(Float32.TAU.to_bits(), uint32(0x40c90fdb))
+    let zero: Float32 = 0.0
+    let one: Float32 = 1.0
+    let half: Float32 = 0.5
+    let quarter = Float32.PI / 4.0
+    assert_eq((-zero).sin().to_bits(), uint32(0x80000000))
+    assert_eq(zero.cos(), one)
+    assert((half.sin() - 0.479425538604203).abs() < 1.0e-6, "sine in radians")
+    assert((half.cos() - 0.877582561890373).abs() < 1.0e-6, "cosine in radians")
+    assert((one.atan2(one) - quarter).abs() < 1.0e-6, "first quadrant")
+    assert((one.atan2(-one) - 3.0 * quarter).abs() < 1.0e-6, "second quadrant")
+    assert(((-one).atan2(-one) + 3.0 * quarter).abs() < 1.0e-6, "third quadrant")
+    assert(((-one).atan2(one) + quarter).abs() < 1.0e-6, "fourth quadrant")
+    assert_eq(zero.atan2(-zero), Float32.PI)
+    assert_eq((-zero).atan2(-zero), -Float32.PI)
+    assert_eq((-zero).atan2(one).to_bits(), uint32(0x80000000))
+    assert_eq(one.atan2(zero), Float32.PI / 2.0)
+    assert((Float32.INFINITY.atan2(Float32.INFINITY) - quarter).abs() < 1.0e-6, "infinite coordinates")
+    assert(Float32.INFINITY.sin().is_nan() && Float32.INFINITY.cos().is_nan(), "infinite angle")
+    assert(Float32.NAN.sin().is_nan() && Float32.NAN.cos().is_nan(), "NaN angle")
+    assert(Float32.NAN.atan2(one).is_nan() && one.atan2(Float32.NAN).is_nan(), "NaN coordinate")
+}
+
+fn trig64() {
+    assert_eq(Float64.PI.to_bits(), uint64(0x400921fb54442d18))
+    assert_eq(Float64.TAU.to_bits(), uint64(0x401921fb54442d18))
+    let zero: Float64 = 0.0
+    let one: Float64 = 1.0
+    let half: Float64 = 0.5
+    let quarter = Float64.PI / 4.0
+    assert_eq((-zero).sin().to_bits(), uint64(0x8000000000000000))
+    assert_eq(zero.cos(), one)
+    assert((half.sin() - 0.479425538604203).abs() < 1.0e-14, "sine in radians")
+    assert((half.cos() - 0.877582561890373).abs() < 1.0e-14, "cosine in radians")
+    assert((one.atan2(one) - quarter).abs() < 1.0e-14, "first quadrant")
+    assert((one.atan2(-one) - 3.0 * quarter).abs() < 1.0e-14, "second quadrant")
+    assert(((-one).atan2(-one) + 3.0 * quarter).abs() < 1.0e-14, "third quadrant")
+    assert(((-one).atan2(one) + quarter).abs() < 1.0e-14, "fourth quadrant")
+    assert_eq(zero.atan2(-zero), Float64.PI)
+    assert_eq((-zero).atan2(-zero), -Float64.PI)
+    assert_eq((-zero).atan2(one).to_bits(), uint64(0x8000000000000000))
+    assert_eq(one.atan2(zero), Float64.PI / 2.0)
+    assert((Float64.INFINITY.atan2(Float64.INFINITY) - quarter).abs() < 1.0e-14, "infinite coordinates")
+    assert(Float64.INFINITY.sin().is_nan() && Float64.INFINITY.cos().is_nan(), "infinite angle")
+    assert(Float64.NAN.sin().is_nan() && Float64.NAN.cos().is_nan(), "NaN angle")
+    assert(Float64.NAN.atan2(one).is_nan() && one.atan2(Float64.NAN).is_nan(), "NaN coordinate")
+}
+
 fn main() -> Int32 {
+    trig32()
+    trig64()
     let parsed = parsing()
     if parsed != 0 { return parsed }
     let a = math64()

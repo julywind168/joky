@@ -2673,6 +2673,23 @@ fn run_frame(
                 }
                 frame.pc += 1;
             }
+            Instruction::FloatAtan2 { dst, y, x } => {
+                frame.slots[*dst] = match (&frame.slots[*y], &frame.slots[*x]) {
+                    (Value::Float32(y), Value::Float32(x)) => {
+                        Value::Float32(crate::runtime::trig::atan2_f32(*y, *x))
+                    }
+                    (Value::Float64(y), Value::Float64(x)) => {
+                        Value::Float64(crate::runtime::trig::atan2_f64(*y, *x))
+                    }
+                    _ => {
+                        return Step::Failed(runtime_error(
+                            ErrorCode::InvalidState,
+                            "Mismatched atan2 operands",
+                        ))
+                    }
+                };
+                frame.pc += 1;
+            }
             Instruction::Float { dst, src, kind } => {
                 let value = match float_primitive(*kind, &frame.slots[*src]) {
                     Ok(value) => value,
@@ -2838,12 +2855,14 @@ fn compare_values(op: Comparison, lhs: &Value, rhs: &Value) -> Result<bool, Erro
 }
 
 #[inline]
-/// Backend-shared IEEE primitives; Rust's f32/f64 methods define the exact
-/// NaN, signed-zero, subnormal and rounding behavior every backend mirrors.
+/// Trigonometry uses the same width-specific kernels as native code. Rounding
+/// and square root use the corresponding Rust primitive methods.
 fn float_primitive(kind: FloatKind, operand: &Value) -> Result<Value, Error> {
     macro_rules! kernel {
-        ($value:expr, $variant:ident) => {
+        ($value:expr, $variant:ident, $sin:ident, $cos:ident) => {
             Value::$variant(match kind {
+                FloatKind::Sin => crate::runtime::trig::$sin($value),
+                FloatKind::Cos => crate::runtime::trig::$cos($value),
                 FloatKind::Sqrt => $value.sqrt(),
                 FloatKind::Floor => $value.floor(),
                 FloatKind::Ceil => $value.ceil(),
@@ -2871,8 +2890,8 @@ fn float_primitive(kind: FloatKind, operand: &Value) -> Result<Value, Error> {
         Value::Float64(value) if kind == FloatKind::ToBits => Value::UInt64(value.to_bits()),
         Value::UInt32(bits) if kind == FloatKind::FromBits => Value::Float32(f32::from_bits(*bits)),
         Value::UInt64(bits) if kind == FloatKind::FromBits => Value::Float64(f64::from_bits(*bits)),
-        Value::Float32(value) => kernel!(*value, Float32),
-        Value::Float64(value) => kernel!(*value, Float64),
+        Value::Float32(value) => kernel!(*value, Float32, sin_f32, cos_f32),
+        Value::Float64(value) => kernel!(*value, Float64, sin_f64, cos_f64),
         _ => {
             return Err(runtime_error(
                 ErrorCode::InvalidState,

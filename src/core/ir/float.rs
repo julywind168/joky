@@ -3,6 +3,35 @@ use super::*;
 
 impl FunctionPlan {
     pub(super) fn float_body(&mut self, f: &FnDef) -> Result<bool, Error> {
+        if matches!(f.compiler_intrinsic, Some(CompilerIntrinsic::FloatAtan2)) {
+            let ty = &f.ret_ty;
+            if f.suspends
+                || !ty.is_float()
+                || f.params.len() != 2
+                || f.params.iter().any(|p| p.ty != *ty)
+            {
+                return Err(type_error(
+                    &f.span,
+                    ErrorCode::InvalidCall,
+                    "Invalid atan2 primitive signature",
+                ));
+            }
+            let dst = self.slot(ty.clone())?;
+            self.emit(Op::FloatAtan2 {
+                dst: dst.clone(),
+                y: Slot {
+                    index: 0,
+                    ty: ty.clone(),
+                },
+                x: Slot {
+                    index: 1,
+                    ty: ty.clone(),
+                },
+            });
+            self.result = Some(dst);
+            self.resolve_cleanups()?;
+            return Ok(true);
+        }
         let (kind, to_text) = match &f.compiler_intrinsic {
             Some(CompilerIntrinsic::Float(kind)) => (Some(*kind), false),
             Some(CompilerIntrinsic::FloatToText) => (None, true),
@@ -33,7 +62,9 @@ impl FunctionPlan {
                         parameter.ty == Type::reference(Type::String, false)
                             && f.ret_ty == Type::Float64
                     }
-                    FloatKind::Sqrt
+                    FloatKind::Sin
+                    | FloatKind::Cos
+                    | FloatKind::Sqrt
                     | FloatKind::Floor
                     | FloatKind::Ceil
                     | FloatKind::Trunc

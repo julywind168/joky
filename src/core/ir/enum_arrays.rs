@@ -127,6 +127,7 @@ fn closed_module(
             | Op::Binary(..)
             | Op::Unary(..)
             | Op::Convert(..)
+            | Op::FloatAtan2 { .. }
             | Op::Float { .. } => true,
             _ => false,
         })

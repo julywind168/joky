@@ -267,6 +267,10 @@ fn float_math_fixture_runs_in_aot_and_reports_static_errors() {
     work.assert_native("float_math.jk", &[], b"", 42);
     for (source, message) in [
         (
+            "fn main() { let y: Float32 = 2.0; let x: Float64 = 1.0; y.atan2(x); }",
+            "Argument type mismatch",
+        ),
+        (
             "fn main() -> Int32 { let x = 1.to_bits(); 0 }",
             "has no method 'to_bits'",
         ),

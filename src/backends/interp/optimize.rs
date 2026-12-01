@@ -263,7 +263,9 @@ fn visit_reads(instruction: &mut Instruction, mut visit: impl FnMut(&mut usize))
         Instruction::DynMethod { table, .. } => visit(table),
         Instruction::Unary { operand, .. } | Instruction::Convert { operand, .. } => visit(operand),
         Instruction::Branch { condition, .. } => visit(condition),
-        Instruction::Binary { lhs, rhs, .. } | Instruction::BranchCompare { lhs, rhs, .. } => {
+        Instruction::FloatAtan2 { y: lhs, x: rhs, .. }
+        | Instruction::Binary { lhs, rhs, .. }
+        | Instruction::BranchCompare { lhs, rhs, .. } => {
             visit(lhs);
             visit(rhs);
         }
@@ -332,6 +334,7 @@ fn visit_writes(instruction: &mut Instruction, mut visit: impl FnMut(&mut usize)
         Instruction::Copy { dst, .. }
         | Instruction::DomainBits { dst, .. }
         | Instruction::Const { dst, .. }
+        | Instruction::FloatAtan2 { dst, .. }
         | Instruction::Float { dst, .. }
         | Instruction::Binary { dst, .. }
         | Instruction::Unary { dst, .. }

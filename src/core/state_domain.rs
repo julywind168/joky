@@ -220,6 +220,7 @@ fn safe_bodies(
                                 | Op::Binary(..)
                                 | Op::Unary(..)
                                 | Op::Convert(..)
+                                | Op::FloatAtan2 { .. }
                                 | Op::Float { .. }
                                 | Op::Call {
                                     indirect: None,

@@ -894,8 +894,7 @@ pub struct NoEscape {
     pub params: Vec<String>,
 }
 
-/// Unary float primitives that must stay bit-identical across backends and
-/// cannot be composed from Joky arithmetic without losing IEEE exactness.
+/// Width-specific unary primitives implemented by the compiler and runtime.
 #[derive(joky_image_derive::Image, Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FloatKind {
     /// Parse a bounded decimal String borrow; invalid input yields NaN.
@@ -911,6 +910,8 @@ pub(crate) enum FloatKind {
     ToBits,
     /// Reinterpret integer bits as a float of the matching width.
     FromBits,
+    Sin,
+    Cos,
 }
 
 /// Read access may carry an input independently of its mutation capability.
@@ -1001,6 +1002,7 @@ pub(crate) enum CompilerIntrinsic {
     /// Trusted float-to-integer truncation; the caller has range-checked the
     /// rounded value against the target's exact power-of-two bounds.
     IntFromFloat,
+    FloatAtan2,
 }
 
 #[derive(joky_image_derive::Image, Debug, Clone, Copy, PartialEq, Eq)]

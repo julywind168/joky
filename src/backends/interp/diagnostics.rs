@@ -21,6 +21,7 @@ fn describe(instruction: &Instruction) -> String {
         Instruction::DomainBits {
             dst, src, decode, ..
         } => format!("DomainBits r{dst}, r{src}, decode={decode}"),
+        Instruction::FloatAtan2 { .. } => "atan2".into(),
         Instruction::Float { .. } => "float".into(),
         Instruction::Assert { condition, message } => format!("assert %{condition}, %{message}"),
         Instruction::OutboxEmit { token, bytes } => format!("outbox.emit %{token}, %{bytes}"),

@@ -5,6 +5,7 @@
 
 ## Unreleased
 
+- `Float32` 和 `Float64` 新增弧度制方法 `sin()`、`cos()`、`y.atan2(x)` 及关联常量 `PI`、`TAU`，解释器、JIT 和 AOT 均支持。
 - TCP 连接可通过 `set_nodelay` 和 `nodelay` 设置、读取 TCP_NODELAY。
 - 新增 [protoc-gen-joky](tools/protoc-gen-joky/README.md) 和 `joky/protobuf`，
   可从同一份 proto3 标量消息生成 Joky 与 Godot 4 的二进制编解码代码。

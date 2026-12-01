@@ -150,6 +150,11 @@ enum Instruction {
         target: Type,
         operand: usize,
     },
+    FloatAtan2 {
+        dst: usize,
+        y: usize,
+        x: usize,
+    },
     Float {
         dst: usize,
         src: usize,
@@ -798,6 +803,11 @@ fn lower_unoptimized(
                 dst: dst.index,
                 target: dst.ty.clone(),
                 operand: src.index,
+            },
+            Op::FloatAtan2 { dst, y, x } => Instruction::FloatAtan2 {
+                dst: dst.index,
+                y: y.index,
+                x: x.index,
             },
             Op::Float { dst, src, kind } => Instruction::Float {
                 dst: dst.index,

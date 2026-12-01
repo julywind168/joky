@@ -75,6 +75,9 @@ pub(super) fn bind_functions(module: &mut Module, kind: SourceKind) -> Result<()
             (SourceKind::Integer, "integer.rune_from_valid_u32") => RuneFromValidU32,
             (SourceKind::Decimal, "float.parse32") => Float(FloatKind::FromText32),
             (SourceKind::Decimal, "float.parse64") => Float(FloatKind::FromText),
+            (SourceKind::Float, "float.sin") => Float(FloatKind::Sin),
+            (SourceKind::Float, "float.cos") => Float(FloatKind::Cos),
+            (SourceKind::Float, "float.atan2") => FloatAtan2,
             (SourceKind::Float, "float.sqrt") => Float(FloatKind::Sqrt),
             (SourceKind::Float, "float.floor") => Float(FloatKind::Floor),
             (SourceKind::Float, "float.ceil") => Float(FloatKind::Ceil),
@@ -385,6 +388,14 @@ pub(super) fn validate_signatures(items: &[Item]) -> Result<(), Error> {
                     };
                     valid.then(|| signature.clone())
                 }
+                Some(FloatAtan2)
+                    if params.len() == 2
+                        && params[0].is_float()
+                        && params[0] == params[1]
+                        && f.ret_ty == params[0] =>
+                {
+                    Some(signature.clone())
+                }
                 Some(FloatToText)
                     if params.len() == 1 && params[0].is_float() && f.ret_ty == Type::String =>
                 {
@@ -399,7 +410,7 @@ pub(super) fn validate_signatures(items: &[Item]) -> Result<(), Error> {
                 }
                 Some(
                     TextFreeze | TextIntoBytes | ScriptPack | ScriptUnpack | DomainValuePack
-                    | DomainValueUnpack | Float(_) | FloatToText | IntFromFloat,
+                    | DomainValueUnpack | Float(_) | FloatAtan2 | FloatToText | IntFromFloat,
                 ) => None,
                 // Domain adapters also have real source bodies. The shared IR
                 // checks their return types and each captured operation at use sites.

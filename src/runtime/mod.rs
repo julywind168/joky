@@ -33,6 +33,7 @@ pub(crate) mod place;
 pub mod byte_request;
 pub mod resource;
 pub(crate) mod tcp;
+pub(crate) mod trig;
 
 pub(crate) mod domain;
 pub(crate) mod domain_packet;

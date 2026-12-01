@@ -468,7 +468,11 @@ pub(crate) enum Op {
     /// Wrapping integer conversion or already-range-checked float truncation;
     /// slots retain source and target types.
     Convert(Slot, Slot),
-    /// IEEE-exact unary float primitives shared by every backend.
+    FloatAtan2 {
+        dst: Slot,
+        y: Slot,
+        x: Slot,
+    },
     Float {
         dst: Slot,
         src: Slot,
