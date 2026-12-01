@@ -221,6 +221,16 @@ impl TypeRegistry {
         Ok(Type::Record(instance))
     }
 
+    pub(super) fn admits_optional_loan(&self, id: u64, ty: &Type) -> bool {
+        ty.reference_type().is_some_and(|r| {
+            r.mutable
+                && self.standard_success_variant(id) == Some("Some")
+                && !r.target.contains_explicit_arena()
+                && !r.target.contains_references()
+                && r.target.is_buffer_element()
+        })
+    }
+
     pub(crate) fn instantiate_enum(
         &self,
         enumeration: &Arc<EnumType>,
@@ -290,7 +300,12 @@ impl TypeRegistry {
                 .map(|ty| substitute(ty, &substitutions, self))
                 .transpose()?;
             if let Some(ty) = &payload {
-                layout::extend_layout(&mut scalars, &mut depth, ty, crate::Span::empty(0), "Enum")?;
+                let extend = if self.admits_optional_loan(template.id, ty) {
+                    layout::append_layout
+                } else {
+                    layout::extend_layout
+                };
+                extend(&mut scalars, &mut depth, ty, crate::Span::empty(0), "Enum")?;
             }
             variants.push(EnumVariant {
                 name: variant.name.clone(),

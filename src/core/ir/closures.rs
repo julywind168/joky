@@ -414,6 +414,13 @@ impl FunctionPlan {
                 (name, slot_type(&binding.slot), binding.mutable)
             })
             .collect();
+        if captures.iter().any(|(_, ty, _)| ty.is_exclusive_option()) {
+            return Err(type_error(
+                &function.span,
+                ErrorCode::TypeMismatch,
+                "An optional exclusive reference cannot be stored in a closure capture",
+            ));
+        }
         if captures.iter().any(|(_, ty, _)| ty.contains_dyn_view()) {
             return Err(type_error(
                 &function.span,

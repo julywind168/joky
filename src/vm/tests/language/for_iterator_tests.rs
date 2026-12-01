@@ -537,7 +537,7 @@ fn shared_combinators_reject_storage_escape_conflicts_and_suspending_callbacks()
         "fn bad() { let a = [\"a\"]; alloc(a.iter_shared()); }",
         "fn store<T: Copy>(value: T) { let saved = [value]; } fn bad() { let a = [\"a\"]; store(a.iter_shared()); }",
         "fn store<T: Copy>(value: T) { alloc(value); } fn bad() { let a = [\"a\"]; store(a.iter_shared()); }",
-        "fn bad() { var a = [\"a\"]; let optional = Some(a.borrow_mut_ref(0)); }",
+        "fn bad() { var a = [\"a\"]; let optional = a.get_mut_ref(0); for _ in a.iter_shared() {}; optional!; }",
         "fn leak(value: &Int32) -> Bool { alloc(value); true } fn bad() { let a = [1]; for _ in iter.filter_shared(a.iter_shared(), leak) {} }",
         "fn delayed(value: &String) @suspends @noescape -> Bool { true } fn bad() { let a = [\"a\"]; for _ in iter.filter_shared(a.iter_shared(), delayed) {} }",
         "fn bad() @suspends { let a = [\"a\"]; for _ in a.iter_shared() { task.yield_now() } }",
@@ -736,7 +736,7 @@ fn exclusive_pipeline_rejects_duplicate_loans_storage_escape_and_retaining_callb
         "fn bad() { var a = [1]; let n = 1; let mixed = (a.iter_mut(), &n); }",
         "enum Saved { Cursor(&mut iter.Iter<Int32>) } fn bad() {}",
         "struct Fake { value: &mut Int32 } fn bad() {}",
-        "fn bad() { var a = [\"a\"]; let saved = Some(a.borrow_mut_ref(0)); }",
+        "fn bad() { var a = [\"a\"]; let saved = a.get_mut_ref(0); for _ in iter.exclusive(&mut a) {}; saved!; }",
     ] {
         let error = frontend_error(&format!("import joky/array.{{type Array}} import joky/iter {body}"), &crate::ModuleSources::new());
         assert!(matches!(error.code(), crate::ErrorCode::InvalidAssignment | crate::ErrorCode::TypeMismatch | crate::ErrorCode::InvalidCall), "{body}: {error}");

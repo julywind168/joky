@@ -128,6 +128,15 @@ fn slice_members_preserve_alias_rejection_and_nested_diagnostics() {
 }
 
 #[test]
+fn borrowed_queries_move_exclusive_payloads_in_both_vm_modes() {
+    let source = include_str!("../../../../tests/fixtures/borrowed_queries.jk");
+    for mode in [VmMode::Jit, VmMode::Interpreter] {
+        let vm = parity_vm_with_prelude(source, mode, true);
+        assert_eq!(vm.call_int32_0("check_mutable_queries").unwrap(), 42);
+    }
+}
+
+#[test]
 fn borrowed_queries_reject_invalidation_storage_and_escape() {
     for body in [
         "fn bad() { var a = [\"a\"]; let found = a.get_ref(0); a.push(\"b\"); found.is_some(); }",
@@ -140,7 +149,20 @@ fn borrowed_queries_reject_invalidation_storage_and_escape() {
         "fn bad() { let found = { let a = [\"a\"]; a.get_ref(0) }; found.is_some(); }",
         "fn bad() { let a = [\"a\"]; alloc(a.get_ref(0)); }",
         "fn bad() { let a = [\"a\"]; let saved = [a.get_ref(0)]; }",
-        "fn bad() { var a = [\"a\"]; let saved: Option<&mut String> = Some(a.borrow_mut_ref(0)); }",
+        "fn bad() -> Option<&mut Int32> { var a = [1]; a.get_mut_ref(0) }",
+        "fn bad() { var a = [1]; let x = a.get_mut_ref(0); a.push(2); if let Some(p) = x { *p = 3 } }",
+        "fn bad() { var a = [1]; let x = a.get_mut_ref(0); let y = a.get_mut_ref(0); if let Some(p) = x { *p = 2 }; if let Some(p) = y { *p = 3 } }",
+        "fn bad() { var a = [1]; let x = a.get_mut_ref(0); let y = x; if let Some(p) = y { *p = 2 }; if let Some(p) = x { *p = 3 } }",
+        "fn bad() { var a = [1]; let x = a.get_mut_ref(0); let view = &x; a.push(2); assert(view.is_some(), \"stale view\") }",
+        "fn bad() { var a = [1]; let x = a.get_mut_ref(0); if let Some(p) = &x { *p = 3 } }",
+        "fn bad() { var x: Option<&mut Int32> = None; let view = &x; var n = 1; x = Some(&mut n); assert(view.is_none(), \"stale tag\") }",
+        "fn bad(x: &Option<&mut Int32>) -> Option<&mut Int32> { *x }",
+        "fn bad() { var a = [1]; let saved = [a.get_mut_ref(0)]; }",
+        "fn bad() { var a = [1]; alloc(a.get_mut_ref(0)); }",
+        "fn bad() { var a = [1]; let x = a.get_mut_ref(0); let repeat = || { if let Some(p) = x { *p = 3 } }; repeat(); repeat() }",
+        "fn copy<T: Copy>(v: T) -> T { v } fn bad() { var a = [1]; let x = copy(a.get_mut_ref(0)); }",
+        "enum Other<T> { None, Some(T) } fn bad() { var a = [1]; let x: Other<&mut Int32> = Other.Some(a.borrow_mut_ref(0)); }",
+        "fn bad() { var m = Map.new::<Int32,Int32>(); let k = 1; let x = m.get_mut_ref(&k); m.remove(&k); if let Some(p) = x { *p = 3 } }",
         "fn bad(a: &Array<String>) @noescape -> Option<&String> { a.get_ref(0) }",
         "fn bad() { var m: Map<String, String> = Map.new(); m.insert(\"k\", \"v\"); let r = m.get_ref(\"k\"); m.clear(); r.is_some(); }",
     ] {
@@ -163,6 +185,30 @@ fn exhaustive_borrowed_queries_cancel_at_every_instruction() {
         &mut vm,
         "sweep",
         20_000,
+        CancellationSweep::EveryInstruction,
+        || {},
+        || LIVE.with(|n| n.get()),
+        || LIVE.with(|n| assert_eq!(n.get(), 0)),
+    );
+}
+
+#[test]
+#[ignore = "exhaustive: cancel optional exclusive element access at each instruction"]
+fn exhaustive_borrowed_queries_mutable_element_cleanup() {
+    let mut vm = super::VmEngine::new_interpreter();
+    vm.load_source(
+        r#"fn sweep() @suspends -> Int32 {
+        var a = ["old"]
+        if let Some(s) = a.get_mut_ref(0) { *s = "new" }
+        if let Some(s) = a.get_mut_ref(1) { *s = "bad" } else { a.push("next") }
+        42
+    }"#,
+    )
+    .unwrap();
+    assert_cancellation(
+        &mut vm,
+        "sweep",
+        2000,
         CancellationSweep::EveryInstruction,
         || {},
         || LIVE.with(|n| n.get()),

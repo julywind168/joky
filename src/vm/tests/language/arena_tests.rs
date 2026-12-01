@@ -52,7 +52,7 @@ fn arena_rejects_aliasing_moves_and_escapes_in_all_backends() {
         "fn f() { let p = alloc(\"text\"); }",
         "fn f(p: &vm.Function) {}",
         "fn f() { let p = make(); let xs = (p,); }",
-        "fn f() { let p = make(); let maybe = Some(p); }",
+        "fn f() { let p = make(); let maybe = Some(p); p.x = 3; if let Some(q) = maybe { q.x = 4 } }",
         "extern fn host(p: &Point) fn f() { let p = make(); host(p); }",
         "extern fn host() -> &mut Point",
         "fn alloc(x: Int32) -> Int32 { x }",

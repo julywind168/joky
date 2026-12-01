@@ -401,6 +401,7 @@ impl FunctionPlan {
             || names_capture_place(&self.borrowed_names, name)
                 && !(target.is_aggregate() && target.is_scoped_cursor_value())
             || target.is_inline_owner()
+            || target.is_exclusive_option() && (binding.mutable || needs_place)
             || needs_place
                 && !target.contains_references()
                 && (target.is_copy_scalar() || target.is_aggregate())
@@ -691,6 +692,37 @@ impl FunctionPlan {
                 return Ok(Flow::Value(Some(field)));
             }
             return Ok(Flow::Value(Some(dst)));
+        }
+        if let Some(option) = binding.slot.as_ref().filter(|s| s.ty.is_exclusive_option()) {
+            if mutable || !path.is_empty() {
+                return Err(type_error(
+                    &span,
+                    ErrorCode::InvalidAssignment,
+                    "Match the optional exclusive borrow by value to mutate its target",
+                ));
+            }
+            // Reading the tag borrows both the binding's storage and its live payload.
+            // Synthesized temporaries can appear after the address-taken locals scan.
+            let place = if let Some(place) = &binding.place {
+                place.clone()
+            } else {
+                let place = self.slot(Type::reference(option.ty.clone(), false))?;
+                self.emit(Op::Local {
+                    dst: place.clone(),
+                    value: Some(option.clone()),
+                    target: option.ty.clone(),
+                });
+                self.local_scopes.last_mut().unwrap().push(place.clone());
+                place
+            };
+            let view = self.slot(Type::reference(option.ty.clone(), false))?;
+            self.emit(Op::Buffer(BufferOp::Borrow {
+                reservation: false,
+                dst: view.clone(),
+                src: option.clone(),
+                place: Some(place),
+            }));
+            return Ok(Flow::Value(Some(view)));
         }
         let src = binding.place.clone().ok_or_else(|| {
             type_error(

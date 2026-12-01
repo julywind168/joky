@@ -30,6 +30,40 @@ fn check_container_queries() {
     element.write(counter, 42)
     assert(element.read(counts.borrow("key")) == 42 && counts.get("absent").is_none(), "element views with an owning key")
 }
+type Maybe<T> = Option<T>
+fn has_counter(found: &Maybe<&mut Int32>) -> Bool { found is Some(_) }
+fn forward_mut<T>(items: &mut Array<T>, index: UInt64) -> Option<&mut T> {
+    items.get_mut_ref(index)
+}
+fn check_mutable_queries() -> Int32 {
+    var items = [Item { text: "before", children: ["a"] }]
+    let pending = forward_mut(&mut items, 0)
+    assert(pending.is_some(), "shared tag inspection preserves the exclusive loan")
+    if let Some(item) = pending {
+        item.text = "after"
+        item.children.push("b")
+    }
+    match items.get_mut_ref(items.len()) {
+        Some(_) => panic("unexpected element"),
+        None => items.push(Item { text: "new", children: [] })
+    }
+    let updated = items.borrow_ref(0)
+    assert(updated.text.byte_length() == 5 && updated.children.len() == 2, "owned payload")
+    var table = Map.new::<String, Int32>()
+    table.insert("present", 10)
+    let key = "present"
+    let found = table.get_mut_ref(&key)
+    key.release()
+    assert(has_counter(&found), "shared tag through a transparent alias")
+    let counter = found!
+    *counter += 5
+    if let Some(counter) = table.get_mut_ref("missing") {
+        *counter = 0
+    } else {
+        table.insert("missing", 27);
+    }
+    *table.borrow_ref("present") + *table.borrow_ref("missing")
+}
 fn compute() -> Int32 {
     check_container_queries()
     let later = Later { value: ["forward"] }
@@ -62,4 +96,7 @@ fn compute() -> Int32 {
     assert(table.is_empty() && values.len() == 3, "last use ends borrow")
     42
 }
-fn main() { assert(compute() == 42, "borrowed queries") }
+fn main() {
+    assert(compute() == 42, "borrowed queries")
+    assert_eq(check_mutable_queries(), 42)
+}

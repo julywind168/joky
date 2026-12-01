@@ -2465,6 +2465,10 @@ impl FunctionPlan {
                 })?;
                 self.record_local(*span, name, binding);
                 if let Some(place) = &binding.place {
+                    if slot_type(&binding.slot).is_exclusive_option() {
+                        self.access_owner(place, true);
+                        return self.snapshot(&binding.slot).map(Flow::Value);
+                    }
                     if let Some(owner) = binding.slot.as_ref().filter(|slot| slot.ty.is_owner()) {
                         return self
                             .read_owner(place.clone(), owner, vec![], owner.ty.clone())
@@ -2495,6 +2499,7 @@ impl FunctionPlan {
                     return Ok(Flow::Value(value));
                 }
                 if slot_type(&binding.slot).is_owner()
+                    || slot_type(&binding.slot).is_exclusive_option()
                     || slot_type(&binding.slot).is_scoped_cursor_value()
                         && slot_type(&binding.slot).is_aggregate()
                     || binding.mutable
@@ -2679,7 +2684,7 @@ impl FunctionPlan {
                     self.replace_capture(place.unwrap(), value.unwrap())?;
                     return Ok(Flow::Value(None));
                 }
-                if is_owner {
+                if is_owner || slot_type(&binding.slot).is_exclusive_option() {
                     let dst = binding.slot.unwrap();
                     self.emit(Op::Copy(dst.clone(), value.unwrap()));
                     if let Some(reference) = place.filter(|_| !dst.ty.is_place()) {
@@ -2689,7 +2694,9 @@ impl FunctionPlan {
                             value: Some(dst.clone()),
                             target: dst.ty.clone(),
                         });
-                        self.register_owner(dst, Some(reference));
+                        if is_owner {
+                            self.register_owner(dst, Some(reference));
+                        }
                     }
                 } else if let Some(reference) = place {
                     if let (Some(dst), Some(src)) = (&binding.slot, &value) {

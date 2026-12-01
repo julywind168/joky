@@ -128,6 +128,13 @@ impl<K: Eq + Hash, V> Map<K, V> {
     pub fn get_ref(&self, key: &K) @noescape(key) -> Option<&V> {
         get_ref(self, key)
     }
+    /// Exclusively borrows the matching value, or returns None when the key is absent.
+    pub fn get_mut_ref(&mut self, key: &K) @noescape(key) -> Option<&mut V> {
+        match find(self, key, Hash.hash(key)) {
+            Some(i) => Some(self.values.borrow_mut_ref(i)),
+            None => None
+        }
+    }
     /// Exclusively borrows the matching value. Fails at runtime if the key is absent.
     pub fn borrow_mut_ref(&mut self, key: &K) @noescape(key) -> &mut V {
         borrow_mut_ref(self, key)

@@ -180,6 +180,14 @@ impl<T> Array<T> {
     pub fn get_ref(&self, index: UInt64) -> Option<&T> {
         get_ref(self, index)
     }
+    /// Exclusively borrows the element at the index, or returns None when out of bounds.
+    pub fn get_mut_ref(&mut self, index: UInt64) -> Option<&mut T> {
+        if index < self.len() {
+            Some(self.borrow_mut_ref(index))
+        } else {
+            None
+        }
+    }
     /// Borrows the first element, or returns None for an empty array.
     pub fn first(&self) -> Option<&T> {
         first(self)

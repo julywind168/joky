@@ -928,12 +928,19 @@ impl FunctionPlan {
             let mutable = root.ty.reference_type().unwrap().mutable;
             // A mutable payload binding is a reference, including Copy scalars.
             // Nested reference targets remain outside the language's type model.
+            if pattern.ty.reference_type().is_some_and(|r| r.mutable) {
+                return Err(type_error(
+                    &pattern.span,
+                    ErrorCode::TypeMismatch,
+                    "An exclusive reference payload must be matched by value",
+                ));
+            }
             if mutable && pattern.ty.reference_type().is_some() {
                 return Err(type_error(&pattern.span, ErrorCode::TypeMismatch,
                     "Mutable patterns cannot bind reference payloads; use a shared match or discard the payload"));
             }
             let reference = self.pattern_reference(root, &pattern.ty, offset, mutable, path)?;
-            let value = if mutable || pattern.ty.is_owner() {
+            let value = if mutable || pattern.ty.is_owner() || pattern.ty.is_exclusive_option() {
                 Some(reference)
             } else {
                 self.read_local(reference)?

@@ -250,10 +250,17 @@ fn resolve(
     let Some(definition) = definition else {
         return Err(bad(&format!("Unknown reference target {name}")));
     };
+    let target = match &definition {
+        TypeDefinition::Type(target) => target,
+        TypeDefinition::Alias(alias) => &alias.target,
+    };
     let mut arguments = supplied.clone().unwrap_or_default();
     for argument in arguments.iter_mut().filter_map(|a| a.as_type_mut()) {
         *argument = resolve(argument, canonical, registry, depth + 1, budget)?;
         registry.validate(argument)?;
+        if matches!(target, Type::Enum(e) if registry.admits_optional_loan(e.id, argument)) {
+            continue;
+        }
         if argument.contains_unstorable_closures() && !argument.is_scoped_borrowed_value()
             || !argument.is_copy_storage_value()
                 && !argument.is_scoped_borrowed_value()

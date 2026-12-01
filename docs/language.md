@@ -955,9 +955,9 @@ let item = &mut values[0]
 
 | 容器 | 复制读取 / 存在性 | 元素借用 | 消费取出 |
 | --- | --- | --- | --- |
-| Array | `get(index)` 返回 Copy 元素的 Option | `get_ref(index)` 返回 `Option<&T>`； `borrow_ref` / `borrow_mut_ref`；缺失失败 | `remove` / `pop` 返回 Option |
+| Array | `get(index)` 返回 Copy 元素的 Option | `get_ref(index)` 返回 `Option<&T>`；`get_mut_ref(index)` 返回 `Option<&mut T>`；`borrow_ref` / `borrow_mut_ref` 要求命中 | `remove` / `pop` 返回 Option |
 | Slice | `get(index)` 返回 Copy 元素的 Option | `get_ref(index)` 返回 `Option<&T>`； `borrow_ref` / `borrow_mut_ref`；缺失失败 | 不转移底层元素所有权 |
-| Map | `get(&key)` 返回 Copy value 的 Option；`contains_key(&key)` 查询存在性 | `get_ref(&key)` 返回 `Option<&V>`；`borrow_ref` / `borrow_mut_ref` 要求命中 | `remove(&key)` 返回 Option |
+| Map | `get(&key)` 返回 Copy value 的 Option；`contains_key(&key)` 查询存在性 | `get_ref(&key)` 返回 `Option<&V>`；`get_mut_ref(&key)` 返回 `Option<&mut V>`；`borrow_ref` / `borrow_mut_ref` 要求命中 | `remove(&key)` 返回 Option |
 | List | `get` / `front` / `back` 返回 Copy 元素的 Option | `get_ref(index)` 返回 `Option<&T>`；`borrow_ref` / `borrow_mut_ref` 要求命中 | `remove` / `pop_front` / `pop_back` 返回 Option |
 | FixedArray | `get(index)` 返回 Copy 元素的 Option | `get_ref(index)` 返回 `Option<&T>`；`borrow_ref` / `borrow_mut_ref` 要求命中 | 长度固定 |
 | Set | `contains` 返回 Bool | 不提供元素借用查询入口 | `pop` 返回 Option；`into_array` 消费整个集合；`remove` 返回是否删除 |
@@ -977,12 +977,32 @@ Map key 仅在查询期间借用，结果依赖 Map 的存储。临时 key 可�
 最后使用后恢复权限；不能返回局部或按值拥有者的借用，不能把借用存进 Array、
 任务 arena、显式 arena 或持久状态。复制仍保留每个引用的来源；存储资格另行检查。
 拥有型枚举可携带受检共享借用，例如 `Result<&String, String>`，其嵌套包装也保留引用来源；
-这不授予容器存储或跨 worker 转移资格。共享游标/切片视图聚合和 `Option<&mut T>` 仍不开放。
+这不授予容器存储或跨 worker 转移资格。共享游标和切片视图仍受各自的聚合规则约束。
 独占 Iter 的局部转移包是受限例外，见[独占流水线方法](#独占流水线方法)。
 
 对普通缺失使用 get_ref；已知存在且缺失应终止任务时使用 borrow_ref。
 Copy 元素需要独立值时使用 get；需要转移所有权时使用 remove / pop。
 引用元素本身仍沿用既有借用限制，不由 get_ref 开放嵌套引用。
+
+### 可失败的可变借用查询
+
+`Array.get_mut_ref(index)` 和 `Map.get_mut_ref(&key)` 命中时返回 `Some`，其中的独占引用直接指向容器元素。数组越界或 Map 缺键时返回 `None`。Map 只查找一次，返回值的生命期来自 Map，查询完成后即可释放 key。
+
+```joky
+fn hit(entities: &mut Map<UInt64, Int32>, id: UInt64) {
+    if let Some(hp) = entities.get_mut_ref(&id) {
+        *hp -= 5
+    } else {
+        entities.insert(id, 48);
+    }
+}
+```
+
+`Option<&mut T>` 可以保存在局部变量中、按值传给函数，或从借入的参数返回。
+`is_some()` 和 `is_none()` 借用结果查看标签，按值匹配或 `!` 提取独占引用并消费结果。
+活跃的独占引用阻止对来源容器的冲突读写、移动和释放。按值匹配的 `None` 分支可立即扩容或插入。
+元素沿用容器的元素借用限制。`Option<&mut T>` 不满足 `Copy`，不能保存到容器、arena 或闭包环境中。
+普通挂起仍按载荷类型检查。例如，持有 `Option<&mut String>` 时，必须在挂起前结束对该结果的使用。
 
 ## 动态数组
 
@@ -4396,7 +4416,7 @@ for 与显式接口使用相同规则：`pipeline.into_parts()` 消费流水线�
 
 局部记录和元组可包含 &mut Iter、无引用 Copy 元数据及含只读回调的 Copy 计划；读取或传递整个包会转移游标借用权限，
 不能复制、存入容器/arena、作为枚举载荷，或对整个包取引用。
-不开放其他可变引用聚合、共享游标聚合、混合拥有/借用聚合或 `Option<&mut T>`。
+可失败的容器独占查询另见[可失败的可变借用查询](#可失败的可变借用查询)。其他可变引用聚合、共享游标聚合及这类混合游标包仍受原有约束。
 流水线可用于同步语言函数，也可用于挂起函数内不跨挂起点的同步片段；不能跨普通 @suspends 调用或作为输入进入并发分支，
 解释器时间片及取消仍使用既有清理规则。独占 zip/map 不在本阶段范围内。
 无借用回调的独占遍历可在循环体内挂起，前提是实际保留的游标和元素满足跨挂起借用条件。

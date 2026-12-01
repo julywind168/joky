@@ -905,6 +905,16 @@ pub(super) fn extend_layout(
             ),
         ));
     }
+    append_layout(scalars, depth, ty, span, kind)
+}
+
+pub(super) fn append_layout(
+    scalars: &mut Vec<Type>,
+    depth: &mut usize,
+    ty: &Type,
+    span: Span,
+    kind: &str,
+) -> Result<(), Error> {
     *depth = (*depth).max(ty.layout_depth() + 1);
     if *depth > 256 {
         return Err(error(

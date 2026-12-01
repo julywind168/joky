@@ -503,11 +503,18 @@ impl Type {
     pub(crate) fn is_generic_argument(&self) -> bool {
         !self.contains_explicit_arena()
             && (self.reference_type().is_some()
+                || self.is_exclusive_option()
                 || self.is_scoped_borrowed_value()
                 || !self.contains_unstorable_closures()
                     && (self.is_copy_storage_value()
                         || self.is_owner()
                         || self.is_callable_parameter()))
+    }
+    /// Only standard Option may specialize with a direct exclusive reference payload.
+    pub(crate) fn is_exclusive_option(&self) -> bool {
+        let Self::Enum(e) = self else { return false };
+        matches!(e.variants.as_slice(), [_, some] if some.payload.as_ref()
+            .and_then(Type::reference_type).is_some_and(|r| r.mutable))
     }
     /// Shared owner references and read-only borrowed closures can travel locally.
     /// They remain ineligible for container and arena storage.
