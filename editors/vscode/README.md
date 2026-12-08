@@ -116,7 +116,7 @@ npm test
 npm run package
 ```
 
-开发和打包需要 Node.js 22+ 与 npm。生成 `joky-0.2.0.vsix` 后可本地安装验证；
+开发和打包需要 Node.js 22+ 与 npm。生成 `joky-0.3.0.vsix` 后可本地安装验证；
 CI 在扩展相关 push / PR 与手动触发时执行测试并保存 VSIX，GitHub Release 发布后自动附加该版本源码生成的 VSIX 与校验文件。
 工作流不创建 Release，也不发布 Marketplace。
 

@@ -47,6 +47,10 @@ Keep this entire directory together and add its bin directory to PATH.
 Run `joky --version` to check the installation.
 Run `joky run share/doc/joky/examples/hello.jk` from this directory (output: Hello, world!).
 Native builds need the system C compiler (cc) and lib/joky/libjoky.a.
+For Protobuf code generation, install protoc and use a Python 3 virtual environment:
+  python -m pip install -r share/joky/protoc-gen-joky/requirements.txt
+The bin directory includes protoc-gen-joky for both Joky and Godot 4 output.
+See share/joky/protoc-gen-joky/README.md for generation commands.
 Open share/doc/joky/html/index.html for offline standard-library documentation.
 Tutorial: https://github.com/julywind168/joky/blob/main/docs/getting-started.md
 Installation: https://github.com/julywind168/joky/blob/main/docs/distribution.md

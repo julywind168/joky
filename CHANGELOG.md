@@ -5,6 +5,17 @@
 
 ## Unreleased
 
+## 0.3.0 — 2026-12-08
+
+### 从 0.2.0 升级
+
+- `when` 原地更新状态域，直接返回块值。先写入再返回业务 `Err` 会保留写入。请把拒绝条件移到第一次写入之前。需要在挂起计算后校验多个域再统一提交时，使用显式快照与候选 API。
+- 使用 `joky/drop.Drop` 的程序应将业务结束动作移到显式方法。使用已移除的标准库模块函数时改用对应的类型方法。升级 CLI、原生 runtime 和头文件后，重新构建宿主与 AOT 产物。
+- 最低 Rust 版本为 1.99.0。VS Code 扩展 0.3.0 提供未保存文档诊断、补全、悬停和定义跳转。
+- Parallel 支持自动 `#every`。显式 `domain.timer()` 与直接动态目录路径仍要求 Local。实际平台、构建提交及验收记录见 [v0.3.0 Release](https://github.com/julywind168/joky/releases/tag/v0.3.0)。
+
+### 语言、工具链与标准库
+
 - Parallel 主程序支持创建带 `#every` 的状态域及查询周期任务状态。不同域的 tick 可同时执行，同域写入互斥，错过的节拍继续跳过。
 
 - `Map.get_mut_ref(&key)` 和 `Array.get_mut_ref(index)` 返回 `Option<&mut T>`，可在命中时原地修改元素，在缺失分支立即插入或追加。
@@ -12,7 +23,7 @@
 - `Float32` 和 `Float64` 新增弧度制方法 `sin()`、`cos()`、`y.atan2(x)` 及关联常量 `PI`、`TAU`，解释器、JIT 和 AOT 均支持。
 - TCP 连接可通过 `set_nodelay` 和 `nodelay` 设置、读取 TCP_NODELAY。
 - 新增 [protoc-gen-joky](tools/protoc-gen-joky/README.md) 和 `joky/protobuf`，
-  可从同一份 proto3 标量消息生成 Joky 与 Godot 4 的二进制编解码代码。
+  可从同一份 proto3 标量消息生成 Joky 与 Godot 4 的二进制编解码代码。发行包随附插件、Godot 模板与 Python 依赖清单。
 
 - `check` 和 `test` 的递归扫描与 `fmt` 一致，遇到带有独立 `joky.toml` 的子目录即跳过。要检查或运行子项目的测试，请直接指定子项目目录。
 

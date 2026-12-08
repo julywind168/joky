@@ -4,15 +4,19 @@
 
 ## 从 .proto 生成代码
 
-安装 `protoc` 和 Python 3。在 Joky 仓库根目录执行以下命令，最后两行的 `proto/zone.proto` 对应业务仓库里的协议文件。
+安装 `protoc` 和 Python 3。下例假设工具链解压在 `~/.local/opt/joky`。激活虚拟环境后，将工具链的 `bin` 加入 PATH。
 
 ```sh
-python3 -m venv /tmp/joky-protoc-env
-. /tmp/joky-protoc-env/bin/activate
-python -m pip install -r tools/protoc-gen-joky/requirements.txt
-export PATH="$PWD/tools/protoc-gen-joky:$PATH"
+toolchain="$HOME/.local/opt/joky"
+python3 -m venv ~/.venvs/joky-protobuf
+. ~/.venvs/joky-protobuf/bin/activate
+python -m pip install -r "$toolchain/share/joky/protoc-gen-joky/requirements.txt"
+export PATH="$toolchain/bin:$PATH"
+```
 
-# 在含有 proto/zone.proto 的项目目录执行
+使用源码检出时，在同一虚拟环境中安装 `tools/protoc-gen-joky/requirements.txt`，将源码里的 `tools/protoc-gen-joky` 目录加入 PATH。然后在包含协议文件的业务项目目录中生成代码。
+
+```sh
 mkdir -p generated/server generated/client
 protoc -I proto --joky_out=generated/server proto/zone.proto
 protoc -I proto --joky_out=godot:generated/client proto/zone.proto

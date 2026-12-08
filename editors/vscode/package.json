@@ -2,7 +2,7 @@
   "name": "joky",
   "displayName": "Joky",
   "description": "Joky syntax highlighting, compiler commands, diagnostics, and document formatting.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "joky-local",
   "private": true,
   "license": "(MIT OR Apache-2.0)",

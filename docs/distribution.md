@@ -4,7 +4,7 @@
 
 在 [Releases](https://github.com/julywind168/joky/releases) 选择与操作系统和 CPU 架构匹配的
 `joky-<version>-<target>.tar.gz` 与对应 `.sha256` 文件。没有附件时，按
-[README](../README.md#安装与产物) 从源码安装。首次发布前不假设二进制包已经可用。
+[README](../README.md#安装与产物) 从源码安装。
 
 将这两个文件放在同一个目录，先运行 `shasum -a 256 -c <下载文件名>.sha256`，
 确认结果为 `OK` 后解压。macOS arm64 的 target 为 `aarch64-apple-darwin`，
@@ -20,6 +20,7 @@ joky --version --verbose
 ```
 
 不要只移动 `bin/joky`：AOT 链接需要旁边安装布局中的 `lib/joky/libjoky.a`。
+可选的 `bin/protoc-gen-joky` 支持 Joky 和 Godot 4 输出。使用生成器时安装系统 `protoc`，在 Python 3 虚拟环境中安装包内的 `share/joky/protoc-gen-joky/requirements.txt`。安装与生成命令见[插件说明](../tools/protoc-gen-joky/README.md)。
 包内还有 `include/joky/`、`share/licenses/joky/` 和
 `share/doc/joky/`（示例、离线 HTML）。在终端保存一个 `hello.jk`：
 

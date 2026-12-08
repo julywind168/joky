@@ -53,6 +53,21 @@ jobs:
           test "$(cat hello.out)" = 'Hello, world!'
           "$bundle/bin/joky" build "$bundle/share/doc/joky/examples/hello.jk" -o hello
           test "$(./hello)" = 'Hello, world!'
+      - name: Generate Joky and Godot code with the relocated plugin
+        shell: bash
+        run: |
+          bundle=$(find "$RUNNER_TEMP/joky-relocated" -mindepth 1 -maxdepth 1 -type d)
+          python3 -m venv "$RUNNER_TEMP/joky-protobuf-env"
+          source "$RUNNER_TEMP/joky-protobuf-env/bin/activate"
+          python -m pip install -r "$bundle/share/joky/protoc-gen-joky/requirements.txt" grpcio-tools
+          export PATH="$bundle/bin:$PATH"
+          cd "$RUNNER_TEMP"
+          cp "$GITHUB_WORKSPACE/tools/protoc-gen-joky/tests/scalars.proto" .
+          python -m grpc_tools.protoc -I. --joky_out=. scalars.proto
+          python -m grpc_tools.protoc -I. --joky_out=godot:. scalars.proto
+          joky check scalars.jk
+          test -s scalars.gd
+          cmp protobuf_wire.gd "$bundle/share/joky/protoc-gen-joky/protobuf_wire.gd"
       - uses: actions/upload-artifact@v4
         with:
           name: joky-${{ matrix.os }}

@@ -347,7 +347,7 @@ def generate(request, response):
             content="\n\n".join(parts) + "\n",
         )
     if runtime_dirs:
-        runtime = Path(__file__).with_name("protobuf_wire.gd").read_text()
+        runtime = Path(__file__).resolve().with_name("protobuf_wire.gd").read_text()
         for directory in sorted(runtime_dirs):
             response.file.add(name=str(directory / "protobuf_wire.gd"), content=runtime)
 
